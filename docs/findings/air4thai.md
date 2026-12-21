@@ -6,33 +6,82 @@ Date of probe: 2026-12-22
 
 - URL: `https://air4thai.pcd.go.th/services/getNewAQI_JSON.php` (GET, no parameters)
 - Returns `200`, `application/json; charset=UTF-8`, about 142 KB, one JSON object with a top-level `stations` list.
-- Provenance: the URL was not confirmed in official documentation. Web search returned no Air4Thai documentation for it, and the site's JavaScript bundle paths returned 404, so the endpoint could not be traced from the site front end. It was tested directly and it returns the expected JSON.
+- Provenance: not confirmed in official documentation. Web search returned no Air4Thai documentation for this path, and the site's JavaScript bundle paths returned 404, so the path could not be traced from the front end. It was tested directly and returns the expected JSON.
 
 ## Terms of use
 
-- Not located. The site home page (`https://air4thai.pcd.go.th/webV2/`) is a JavaScript single-page app with no terms text in its HTML. No terms or licence page was found in the search results. Before the project publishes data derived from this feed, the terms must be checked directly with the publisher (PCD).
+- Not located. The home page (`https://air4thai.pcd.go.th/webV2/`) is a JavaScript single-page app with no terms text in its HTML, and no terms or licence page turned up in search. Check the terms directly with PCD before publishing data derived from this feed.
 
-## Structure (counts and field names only)
+## Commands and results
 
-- Top level: `stations` (list). Nothing else.
-- Stations: 182. Types: GROUND 104, BKK 68, MOBILE 10.
-- Station fields: `stationID`, `nameTH`, `nameEN`, `areaTH`, `areaEN`, `stationType`, `lat`, `long`, `forecast`, `AQILast`.
-- `AQILast` fields: `date`, `time`, `PM25`, `PM10`, `O3`, `CO`, `NO2`, `SO2`, `AQI`. Each pollutant is an object `{color_id, aqi, value}`, and all values are strings.
-- Station IDs are present and unique (182 distinct).
-- PM2.5: 179 stations have a usable value. 3 are `null` or `-1`.
-- Province: derived as the last comma-separated part of `areaEN`, giving 76 distinct provinces across all 182 stations.
-- Timestamp: `AQILast.date` and `AQILast.time` are present on every station. Date values range from 2026-11-11 to 2026-12-22. Most stations (158) report 2026-12-22, 18 report 2026-12-21, and 6 are older. Some stations therefore lag behind the others.
+Default request (HTTP status, content type, bytes):
 
-## History and past-hour parameters
+```
+$ curl -sS -A "Mozilla/5.0" "https://air4thai.pcd.go.th/services/getNewAQI_JSON.php" -o <out> -w '%{http_code} %{content_type} %{size_download}'
+200 application/json; charset=UTF-8 141791
+```
 
-- No working history or past-hour parameter was found.
-- `?date=2026-12-21&time=01:00` returns the same 182-station current payload, so the parameters are ignored.
-- `?stationID=<id>` returns a single-station object (top-level keys are the station fields, with no `stations` list). `fetch_live` correctly rejects this, so the endpoint cannot be used for per-station history.
-- `?stationID=<id>&date=...` and `?stationID=<id>&hour=1` behave the same way as above.
+Live feed structure (from the same body, counts and field names only):
+
+```
+stations: 182
+stationType: GROUND 104, BKK 68, MOBILE 10
+station fields: AQILast, areaEN, areaTH, forecast, lat, long, nameEN, nameTH, stationID, stationType
+AQILast fields: AQI, CO, NO2, O3, PM10, PM25, SO2, date, time
+AQILast.date counts: 2026-12-22 158, 2026-12-21 18, 2026-12-20 1, 2026-12-19 1, 2026-12-18 1, 2026-12-16 1, 2026-11-18 1, 2026-11-11 1
+```
+
+`summarize()` on the live body (`fetch_live` + `summarize`, run with the pinned bundle):
+
+```
+{"stations": 182, "stations_with_pm25": 179, "fields": ["AQILast", "areaEN", "areaTH", "forecast", "lat", "long", "nameEN", "nameTH", "stationID", "stationType"], "has_station_id": true, "has_timestamp": true, "province_mapped": 182, "provinces": 76}
+```
+
+Workflow-style run (`latency_s` from `time.monotonic()` around `fetch_live`, with the pinned bundle):
+
+```
+latency_s 0.28 (first run 0.30), unique_station_ids 182
+```
+
+## History and past-hour checks
+
+Date and time parameters are ignored:
+
+```
+$ curl ... "getNewAQI_JSON.php?date=2026-12-21&time=01:00" -o <out> -w '%{http_code} %{content_type} %{size_download}'
+200 application/json; charset=UTF-8 141791
+```
+
+Fetched back to back with the default URL: the same 182 station IDs, and the same `date`/`time` for 182 of 182 stations. No station shows the requested 2026-12-21 01:00. There is no working history parameter.
+
+Station parameter returns one station, not a list:
+
+```
+$ curl ... "getNewAQI_JSON.php?stationID=119t" -o <out> -w '%{http_code} %{content_type} %{size_download}'
+200 application/json; charset=UTF-8 710
+top-level keys: AQILast, areaEN, areaTH, forecast, lat, long, nameEN, nameTH, stationID, stationType (no stations list)
+```
+
+`?stationID=119t&date=2026-12-21` and `?stationID=119t&hour=1` return the same 710 byte single-station object. `fetch_live` rejects it with "JSON lacks a stations list". Per-station history is not available from this endpoint.
+
+## Freshness
+
+- Most stations report 2026-12-22 (158). Some report older dates (18 at 2026-12-21, and single stations from Nov to Dec 2026). Freshness varies per station.
 
 ## TLS
 
-- Python `requests` (certifi bundle) fails with `CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate`. The server appears not to send its intermediate CA certificate.
-- Windows `curl` (Schannel) succeeds. The live feed body was fetched with `curl` into `samples/air4thai_live.json` (gitignored), and `summarize` was run on that file.
-- The GitHub runner (Ubuntu, OpenSSL) is expected to hit the same verification failure. This has not been tested yet and is the main open risk for gate (a).
-- Verification was not disabled in the probe code.
+Default trust store (`openssl s_client`, verify code):
+
+```
+Verify return code: 21 (unable to verify the first certificate)
+```
+
+The server sends its leaf certificate (`CN=air4thai.net`, SAN includes `air4thai.pcd.go.th`, issued by Let's Encrypt `YR1`, expires 2026-12-29) but not the intermediate. Python `requests` (certifi) and the Ubuntu runner therefore fail. Windows curl passes because it fetches the missing intermediate.
+
+With the pinned bundle `certs/le-intermediates.pem` added to certifi (`REQUESTS_CA_BUNDLE`):
+
+```
+Verify return code: 0 (ok)
+```
+
+Verification stays on everywhere. `verify=False` was not used. The bundle is a stopgap: the real fix is for the server to send its chain. Refresh the pinned certificates when Let's Encrypt rotates. The bundle also includes the cross-signed roots (Root YR, Root YE, ISRG Root X2) because they are needed to build the chain.
