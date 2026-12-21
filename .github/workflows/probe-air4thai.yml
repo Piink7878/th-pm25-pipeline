@@ -2,6 +2,14 @@ name: probe-air4thai
 
 on:
   workflow_dispatch:
+    inputs:
+      use_intermediates:
+        description: "Trust the pinned Let's Encrypt intermediates (the server omits them)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   probe:
@@ -17,14 +25,26 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Build CA bundle with pinned intermediates
+        if: ${{ inputs.use_intermediates }}
+        run: |
+          # shortcut: pinned intermediates, refresh when Let's Encrypt rotates; real fix is the server sending its chain
+          cat "$(python -c 'import certifi;print(certifi.where())')" certs/le-intermediates.pem > "$RUNNER_TEMP/bundle.pem"
+          echo "REQUESTS_CA_BUNDLE=$RUNNER_TEMP/bundle.pem" >> "$GITHUB_ENV"
+
       - name: Fetch live feed and summarize
         run: |
           python -c "
-          import json
+          import json, time
           from src.probe.air4thai import AIR4THAI_URL, ProbeError, fetch_live, summarize
+          start = time.monotonic()
           try:
               payload = fetch_live(AIR4THAI_URL)
           except ProbeError as exc:
-              raise SystemExit(f'ProbeError: {exc}')
-          print(json.dumps(summarize(payload), ensure_ascii=False))
+              raise SystemExit(f'probe failed: {exc}')
+          latency = time.monotonic() - start
+          summary = summarize(payload)
+          summary['latency_s'] = round(latency, 2)
+          summary['unique_station_ids'] = len({s.get('stationID') for s in payload['stations']})
+          print(json.dumps(summary, ensure_ascii=False))
           "
