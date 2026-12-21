@@ -1,0 +1,30 @@
+name: probe-air4thai
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Fetch live feed and summarize
+        run: |
+          python -c "
+          import json
+          from src.probe.air4thai import AIR4THAI_URL, ProbeError, fetch_live, summarize
+          try:
+              payload = fetch_live(AIR4THAI_URL)
+          except ProbeError as exc:
+              raise SystemExit(f'ProbeError: {exc}')
+          print(json.dumps(summarize(payload), ensure_ascii=False))
+          "

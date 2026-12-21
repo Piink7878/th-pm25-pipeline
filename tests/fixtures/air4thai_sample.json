@@ -1,0 +1,70 @@
+{
+  "stations": [
+    {
+      "stationID": "TST01",
+      "nameTH": "Test Station One",
+      "nameEN": "Test Station One",
+      "areaTH": "Test District, Test Province",
+      "areaEN": "Test District, Test Province",
+      "stationType": "GROUND",
+      "lat": "13.0000000",
+      "long": "100.0000000",
+      "forecast": [],
+      "AQILast": {
+        "date": "2026-01-01",
+        "time": "12:00",
+        "PM25": {"color_id": "1", "aqi": "20", "value": "12.5"},
+        "PM10": {"color_id": "1", "aqi": "15", "value": "30"},
+        "O3": {"color_id": "1", "aqi": "10", "value": "20"},
+        "CO": {"color_id": "1", "aqi": "1", "value": "0.3"},
+        "NO2": {"color_id": "1", "aqi": "5", "value": "10"},
+        "SO2": {"color_id": "1", "aqi": "2", "value": "4"},
+        "AQI": {"color_id": "1", "aqi": "20", "value": "-1"}
+      }
+    },
+    {
+      "stationID": "TST02",
+      "nameTH": "Test Station Two",
+      "nameEN": "Test Station Two",
+      "areaTH": "Sample Area, Sample Province",
+      "areaEN": "Sample Area, Sample Province",
+      "stationType": "BKK",
+      "lat": "14.0000000",
+      "long": "101.0000000",
+      "forecast": [],
+      "AQILast": {
+        "date": "2026-01-01",
+        "time": "12:00",
+        "PM25": {"color_id": "2", "aqi": "60", "value": "40.0"},
+        "PM10": {"color_id": "1", "aqi": "25", "value": "50"},
+        "O3": {"color_id": "1", "aqi": "12", "value": "25"},
+        "CO": {"color_id": "1", "aqi": "1", "value": "0.5"},
+        "NO2": {"color_id": "1", "aqi": "7", "value": "14"},
+        "SO2": {"color_id": "1", "aqi": "3", "value": "6"},
+        "AQI": {"color_id": "2", "aqi": "60", "value": "-1"}
+      }
+    },
+    {
+      "stationID": "TST03",
+      "nameTH": "Test Station Three",
+      "nameEN": "Test Station Three",
+      "areaTH": "Demo Area, Demo Province",
+      "areaEN": "Demo Area, Demo Province",
+      "stationType": "MOBILE",
+      "lat": "15.0000000",
+      "long": "102.0000000",
+      "forecast": [],
+      "AQILast": {
+        "date": "2026-01-01",
+        "time": "11:00",
+        "PM25": {"color_id": "0", "aqi": "-1", "value": null},
+        "PM10": {"color_id": "0", "aqi": "-1", "value": "-1"},
+        "O3": {"color_id": "1", "aqi": "8", "value": "16"},
+        "CO": {"color_id": "1", "aqi": "1", "value": "0.2"},
+        "NO2": {"color_id": "1", "aqi": "4", "value": "8"},
+        "SO2": {"color_id": "1", "aqi": "1", "value": "2"},
+        "AQI": {"color_id": "0", "aqi": "-1", "value": "-1"}
+      }
+    }
+  ]
+}

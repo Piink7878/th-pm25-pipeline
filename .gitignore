@@ -1,1 +1,5 @@
 .superpowers/
+.env
+samples/
+__pycache__/
+.venv/
