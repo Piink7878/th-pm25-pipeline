@@ -10,11 +10,15 @@ class ProbeError(Exception):
 
 
 def fetch_live(url: str, timeout: int = 20) -> dict:
-    resp = requests.get(url, timeout=timeout)
+    try:
+        resp = requests.get(url, timeout=timeout)
+    except requests.RequestException as exc:
+        # exception text can contain the host, so only the type is kept
+        raise ProbeError(f"request failed: {type(exc).__name__}") from None
     if resp.status_code != 200:
         raise ProbeError(f"HTTP {resp.status_code}")
     try:
-        payload = json.loads(resp.text)
+        payload = json.loads(resp.content)
     except ValueError as exc:
         raise ProbeError("body is not JSON") from exc
     if not isinstance(payload, dict) or not isinstance(payload.get("stations"), list):
@@ -23,7 +27,7 @@ def fetch_live(url: str, timeout: int = 20) -> dict:
 
 
 def _pm25_value(station: dict):
-    value = (station.get("AQILast") or {}).get("PM25", {}).get("value")
+    value = ((station.get("AQILast") or {}).get("PM25") or {}).get("value")
     if value in (None, "", "-1"):
         return None
     return value

@@ -1,9 +1,9 @@
-import copy
 import json
 from pathlib import Path
 from unittest import mock
 
 import pytest
+import requests
 
 from src.probe.air4thai import ProbeError, fetch_live, summarize
 
@@ -15,10 +15,12 @@ def load_sample():
 
 
 def mocked_response(body, content_type="application/json", status=200):
+    if isinstance(body, str):
+        body = body.encode("utf-8")
     resp = mock.Mock()
     resp.status_code = status
     resp.headers = {"Content-Type": content_type}
-    resp.text = body
+    resp.content = body
     return resp
 
 
@@ -72,3 +74,31 @@ def test_fetch_live_accepts_json_labelled_text_html():
     ):
         payload = fetch_live("https://example.invalid/feed")
     assert payload["stations"][0]["stationID"] == "TST01"
+
+
+def test_fetch_live_rejects_json_without_stations_list():
+    with mock.patch(
+        "src.probe.air4thai.requests.get",
+        return_value=mocked_response('{"error": "no data"}'),
+    ):
+        with pytest.raises(ProbeError):
+            fetch_live("https://example.invalid/feed")
+
+
+def test_fetch_live_wraps_request_errors_without_host():
+    err = requests.exceptions.SSLError(
+        "HTTPSConnectionPool(host='air4thai.pcd.go.th', port=443): certificate verify failed"
+    )
+    with mock.patch("src.probe.air4thai.requests.get", side_effect=err):
+        with pytest.raises(ProbeError) as excinfo:
+            fetch_live("https://air4thai.pcd.go.th/services/getNewAQI_JSON.php")
+    assert "air4thai.pcd.go.th" not in str(excinfo.value)
+    assert "SSLError" in str(excinfo.value)
+
+
+def test_summarize_treats_null_pm25_block_as_missing():
+    payload = load_sample()
+    payload["stations"][0]["AQILast"]["PM25"] = None
+    result = summarize(payload)
+    assert result["stations"] == 3
+    assert result["stations_with_pm25"] == 1
