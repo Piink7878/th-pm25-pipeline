@@ -6,6 +6,7 @@ def test_profile_detects_cp874_thai_headers(tmp_path):
     path.write_bytes("วันที่,สถานี,ค่า\n2564-01-01,บางนา,25\n".encode("cp874"))
     result = profile_csv(str(path))
     assert result["encoding"] == "cp874"
+    assert result["has_bom"] is False
     assert result["columns"] == ["วันที่", "สถานี", "ค่า"]
     assert result["rows"] == 1
 
@@ -15,13 +16,16 @@ def test_profile_detects_utf8_bom(tmp_path):
     path.write_bytes("\ufeffdate,PM25\n2564-01-01,25\n".encode("utf-8"))
     result = profile_csv(str(path))
     assert result["encoding"] == "utf-8-sig"
+    assert result["has_bom"] is True
     assert result["columns"] == ["date", "PM25"]
 
 
-def test_profile_reads_month_first_dates(tmp_path):
-    path = tmp_path / "mdy.csv"
-    path.write_text("Date,PM25\n1/31/2021,20\n12/1/2021,30\n", encoding="utf-8")
-    assert profile_csv(str(path))["date_range"] == ("2021-01-31", "2021-12-01")
+def test_profile_plain_utf8_without_bom_has_no_bom(tmp_path):
+    path = tmp_path / "plain.csv"
+    path.write_bytes("date,PM25\n2564-01-01,25\n".encode("utf-8"))
+    result = profile_csv(str(path))
+    assert result["encoding"] == "utf-8"
+    assert result["has_bom"] is False
 
 
 def test_profile_flags_sentinels(tmp_path):
@@ -33,3 +37,21 @@ def test_profile_flags_sentinels(tmp_path):
     assert result["sentinel_candidates"]["PM25"]["-"] == 1
     assert result["date_range"] == ("2564-01-01", "2564-01-03")
     assert result["null_share"]["PM25"] == 0.0
+
+
+def test_profile_counts_decimal_sentinels_and_empty_and_zero(tmp_path):
+    path = tmp_path / "decimal.csv"
+    path.write_text("date,PM25\n2564-01-01,-1.0\n2564-01-02,999.0\n2564-01-03,0.0\n2564-01-04,0\n2564-01-05,\n", encoding="utf-8")
+    result = profile_csv(str(path))
+    counts = result["sentinel_candidates"]["PM25"]
+    assert counts["-1"] == 1
+    assert counts["999"] == 1
+    assert counts["0"] == 2
+    assert counts[""] == 1
+    assert result["null_share"]["PM25"] == 0.2
+
+
+def test_profile_month_first_dates(tmp_path):
+    path = tmp_path / "mdy.csv"
+    path.write_text("Date,PM25\n1/31/2021,20\n12/1/2021,30\n", encoding="utf-8")
+    assert profile_csv(str(path))["date_range"] == ("2021-01-31", "2021-12-01")
