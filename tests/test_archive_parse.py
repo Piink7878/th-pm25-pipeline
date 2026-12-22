@@ -116,3 +116,46 @@ def test_utf8_with_and_without_bom_parse(tmp_path):
     assert with_bom.encoding == "utf-8-sig"
     assert without.encoding == "utf-8"
     assert _values(with_bom) == _values(without) == {("10t", date(2021, 1, 13)): 1.0}
+
+
+def test_suffixed_header_with_trailing_space_merges_with_plain_code(tmp_path):
+    path = _csv(tmp_path, "Date,72T,72T(ใหม่) \n01/13/2021,1,2\n")
+    result = parse_archive_csv(path, 2564)
+    assert _values(result) == {("72t", date(2021, 1, 13)): 2.0}
+    assert result.code_merge_conflicts == 1
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["Date,10T,\n01/13/2021,1,2\n", "Date,10T,10T\n01/13/2021,1,2\n",
+     "Date,10T,Average\n01/13/2021,1,2\n", "Date,10T,MEAN\n01/13/2021,1,2\n",
+     "Date,10T,total\n01/13/2021,1,2\n", "Date,10T,avg\n01/13/2021,1,2\n"],
+)
+def test_unexpected_headers_raise(tmp_path, header):
+    with pytest.raises(ValueError, match="unexpected station header"):
+        parse_archive_csv(_csv(tmp_path, header), 2564)
+
+
+def test_values_without_date_raise(tmp_path):
+    path = _csv(tmp_path, "Date,10T\n,5\n01/13/2021,1\n")
+    with pytest.raises(ValueError, match="values without a date"):
+        parse_archive_csv(path, 2564)
+
+
+def test_priority_new_over_plain_over_old(tmp_path):
+    path = _csv(
+        tmp_path,
+        "Date,72T(เก่า),72T,72T(ใหม่)\n"
+        "01/13/2021,2,2,2\n"
+        "01/14/2021,1,2,3\n"
+        "01/15/2021,1,2,\n"
+        "01/16/2021,,5,6\n",
+    )
+    result = parse_archive_csv(path, 2564)
+    assert _values(result) == {
+        ("72t", date(2021, 1, 13)): 2.0,
+        ("72t", date(2021, 1, 14)): 3.0,
+        ("72t", date(2021, 1, 15)): 2.0,
+        ("72t", date(2021, 1, 16)): 6.0,
+    }
+    assert result.code_merge_conflicts == 3

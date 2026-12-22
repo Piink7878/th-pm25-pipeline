@@ -13,6 +13,7 @@ OLD_NEW_SUFFIX = re.compile(r"\((เก่า|ใหม่)\)$")
 # Newer column wins over the old one, the plain code sits in between
 SUFFIX_PRIORITY = {"ใหม่": 2, "เก่า": 0}
 OUT_OF_RANGE = (0.0, 1000.0)
+UNEXPECTED_HEADERS = {"average", "mean", "total", "avg"}
 
 
 @dataclass(frozen=True)
@@ -71,26 +72,44 @@ def _number(cell: str) -> float | None:
     return value if math.isfinite(value) else None
 
 
+def _station_groups(columns: list[str]) -> dict[str, list[str]]:
+    # Refuse headers that are not station codes rather than emit them as stations
+    ids = {_station_id(c) for c in columns}
+    groups: dict[str, list[str]] = {}
+    for column in columns:
+        station = _station_id(column)
+        base = re.sub(r"\.\d+$", "", station)
+        if (
+            column.startswith("Unnamed:")
+            or station in UNEXPECTED_HEADERS
+            or (base != station and base in ids)
+        ):
+            raise ValueError("unexpected station header")
+        groups.setdefault(station, []).append(column)
+    for group in groups.values():
+        group.sort(key=_priority, reverse=True)
+    return groups
+
+
 def parse_archive_csv(path: str, year_be: int) -> ParsedArchive:
     text, encoding, _ = read_text(path)
     df = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
+    df.columns = [c.strip() for c in df.columns]
     dates = df["Date"].str.strip()
     filled = [v for v in dates if v]
     order = _detect_date_order(filled, year_be - 543)
     fmt = DATE_FORMATS[order]
 
-    groups: dict[str, list[str]] = {}
-    for column in df.columns:
-        if column != "Date":
-            groups.setdefault(_station_id(column), []).append(column)
-    for columns in groups.values():
-        columns.sort(key=_priority, reverse=True)
+    value_columns = [c for c in df.columns if c != "Date"]
+    groups = _station_groups(value_columns)
 
     days: list[StationDay] = []
     seen: set[date] = set()
     blank_rows = duplicate_dates = conflicts = non_numeric = out_of_range = 0
     for raw_date, (_, row) in zip(dates, df.iterrows()):
         if not raw_date:
+            if any(row[c].strip() for c in value_columns):
+                raise ValueError("values without a date")
             blank_rows += 1
             continue
         day = _parse_date(raw_date, fmt)
