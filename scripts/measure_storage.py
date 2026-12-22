@@ -140,5 +140,134 @@ def main():
         print(f"{years} yr: gate (d) {'PASS' if total <= limit else 'FAIL'} (limit {limit / 1e6:.0f} MB)")
 
 
+#: design options (follow-up): live feed is latest-only, so horizons start now
+LIVE_HORIZONS_H = {"3 months": 2190, "6 months": 4380, "12 months": 8760}
+RETENTIONS_H = {"no retention": None, "60-day retention": 60 * 24, "90-day retention": 90 * 24}
+ARCHIVE_CODES = 90  # daily nationwide CSV, about 90 station columns per year
+ARCHIVE_DAYS_2Y = 365 * 2
+ARCHIVE_DAYS_14Y = 365 * 14
+
+
+def trimmed_payload(rng, sid, hour):
+    # only the fields the pipeline uses; the feed has no unit field, so unit is a constant
+    return json.dumps(
+        {
+            "station_id": sid,
+            "ts": hour.isoformat(),
+            "pm25": {
+                "value": round(rng.uniform(0, 120), 2),
+                "aqi": rng.randint(0, 200),
+                "color_id": rng.randint(1, 6),
+                "unit": "ug/m3",
+            },
+        }
+    )
+
+
+def load_hourly(cur, name, cols, make_row, indexed):
+    cur.execute(f"create table {SCHEMA}.{name} ({cols})")
+    if indexed:
+        cur.execute(f"create unique index {name}_uq on {SCHEMA}.{name} (station_id, hour_utc)")
+    stmt = f"copy {SCHEMA}.{name} ({', '.join(c.split()[0] for c in cols.split(', '))}) from stdin"
+    with cur.copy(stmt) as cp:
+        for h in range(HOURS_LOADED):
+            hour = BASE + dt.timedelta(hours=h)
+            for st in STATIONS:
+                cp.write_row(make_row(st, hour))
+
+
+def design_main():
+    global STATIONS
+    STATIONS = json.loads(SAMPLE.read_text(encoding="utf-8"))["stations"]
+    assert len(STATIONS) == STATIONS_PER_HOUR, len(STATIONS)
+    rng = random.Random(10)
+
+    with connect() as conn:
+        conn.autocommit = True
+        cur = conn.cursor()
+        try:
+            cur.execute(f"drop schema if exists {SCHEMA} cascade")
+            cur.execute(f"create schema {SCHEMA}")
+
+            # A: trimmed raw, with and without the dedupe index
+            raw_cols = "station_id text not null, hour_utc timestamptz not null, payload jsonb not null, ingested_at timestamptz not null"
+            trim = lambda st, hour: (st["stationID"], hour, trimmed_payload(rng, st["stationID"], hour), INGESTED)
+            load_hourly(cur, "raw_trim", raw_cols, trim, indexed=True)
+            load_hourly(cur, "raw_trim_noidx", raw_cols, trim, indexed=False)
+            avg_payload = cur.execute(f"select avg(octet_length(payload::text)) from {SCHEMA}.raw_trim").fetchone()[0]
+
+            # B: clean, full (numeric, text) vs narrow (real, smallint)
+            clean_full_cols = "station_id text not null, hour_utc timestamptz not null, pm25 numeric(6,2), flags text, ingested_at timestamptz not null"
+            clean_narrow_cols = "station_id text not null, hour_utc timestamptz not null, pm25 real, flags smallint, ingested_at timestamptz not null"
+            load_hourly(cur, "clean_full", clean_full_cols,
+                        lambda st, hour: (st["stationID"], hour, round(rng.uniform(0, 120), 2), "ok", INGESTED), indexed=True)
+            load_hourly(cur, "clean_narrow", clean_narrow_cols,
+                        lambda st, hour: (st["stationID"], hour, rng.uniform(0, 120), 0, INGESTED), indexed=True)
+
+            # C: mart province-day (same shape as baseline) and archive station-day
+            cur.execute(f"create table {SCHEMA}.mart (province text not null, date_bkk date not null, pm25_mean numeric(6,2), hours smallint, status text)")
+            cur.execute(f"create unique index mart_uq on {SCHEMA}.mart (province, date_bkk)")
+            with cur.copy(f"copy {SCHEMA}.mart (province, date_bkk, pm25_mean, hours, status) from stdin") as cp:
+                for p in range(PROVINCES):
+                    for d in range(MART_DAYS_LOADED):
+                        cp.write_row((f"P{p:02d}", BKK_START + dt.timedelta(days=d), round(rng.uniform(0, 120), 2), 24, "ok"))
+            cur.execute(f"create table {SCHEMA}.arch_sd (station_code text not null, date_bkk date not null, pm25 numeric(6,2), flags smallint)")
+            cur.execute(f"create unique index arch_sd_uq on {SCHEMA}.arch_sd (station_code, date_bkk)")
+            with cur.copy(f"copy {SCHEMA}.arch_sd (station_code, date_bkk, pm25, flags) from stdin") as cp:
+                for c in range(ARCHIVE_CODES):
+                    for d in range(ARCHIVE_DAYS_2Y):
+                        cp.write_row((f"A{c:02d}", BKK_START + dt.timedelta(days=d), round(rng.uniform(0, 120), 2), 0))
+
+            for t in ("raw_trim", "raw_trim_noidx", "clean_full", "clean_narrow", "mart", "arch_sd"):
+                cur.execute(f"vacuum analyze {SCHEMA}.{t}")
+            m = {t: sizes(cur, t) for t in ("raw_trim", "raw_trim_noidx", "clean_full", "clean_narrow", "mart", "arch_sd")}
+        finally:
+            cur.execute(f"drop schema if exists {SCHEMA} cascade")
+
+    print(f"trimmed payload: avg {avg_payload:.1f} B JSON per row")
+    for t, s in m.items():
+        share = 100 * s["indexes"] / s["total"] if s["total"] else 0
+        print(
+            f"{t}: rows {s['rows']}, total {s['total']} B, table {s['table']} B, "
+            f"indexes {s['indexes']} B ({share:.1f}% of total), per row {s['per_row']:.1f} B"
+        )
+
+    limit = GATE_FRACTION * CAP_BYTES
+    pct = lambda b: 100 * b / CAP_BYTES
+    mb = lambda b: b / 1e6
+    raw_bpr = m["raw_trim"]["per_row"]
+    clean_n = m["clean_narrow"]["per_row"]
+    clean_f = m["clean_full"]["per_row"]
+    mart_b = m["mart"]["per_row"] * PROVINCES * 365 * 2
+    arch_2y = m["arch_sd"]["per_row"] * ARCHIVE_CODES * ARCHIVE_DAYS_2Y
+    arch_14y = m["arch_sd"]["per_row"] * ARCHIVE_CODES * ARCHIVE_DAYS_14Y
+    print(f"mart 2 yr (77 x 365 x 2 = {PROVINCES * 365 * 2} rows): {mb(mart_b):.2f} MB")
+    print(f"archive station-day 2 yr ({ARCHIVE_CODES} x 730 = {ARCHIVE_CODES * ARCHIVE_DAYS_2Y} rows): {mb(arch_2y):.2f} MB; "
+          f"14 yr ({ARCHIVE_CODES * ARCHIVE_DAYS_14Y} rows): {mb(arch_14y):.2f} MB")
+
+    print("A/B: layer size by live horizon (182 stations, hourly, latest-only from now)")
+    for hl, hh in LIVE_HORIZONS_H.items():
+        for rl, rh in RETENTIONS_H.items():
+            kept = hh if rh is None else min(hh, rh)
+            raw_b = raw_bpr * STATIONS_PER_HOUR * kept
+            print(f"  raw trimmed, {hl}, {rl}: {STATIONS_PER_HOUR * kept} rows, {mb(raw_b):.1f} MB = {pct(raw_b):.1f}% of cap")
+        for lab, bpr in (("clean narrow", clean_n), ("clean full", clean_f)):
+            b = bpr * STATIONS_PER_HOUR * hh
+            print(f"  {lab}, {hl}: {STATIONS_PER_HOUR * hh} rows, {mb(b):.1f} MB = {pct(b):.1f}% of cap")
+
+    print("D: recommended combination (raw trimmed, 60-day retention; clean narrow; mart 2 yr; archive station-day 2 yr)")
+    for hl in ("6 months", "12 months"):
+        hh = LIVE_HORIZONS_H[hl]
+        raw_b = raw_bpr * STATIONS_PER_HOUR * min(hh, 60 * 24)
+        clean_b = clean_n * STATIONS_PER_HOUR * hh
+        total = raw_b + clean_b + mart_b + arch_2y
+        verdict = "PASS" if total <= limit else "FAIL"
+        print(f"  {hl}: raw {mb(raw_b):.1f} + clean {mb(clean_b):.1f} + mart {mb(mart_b):.2f} + archive {mb(arch_2y):.2f} "
+              f"= {mb(total):.1f} MB = {pct(total):.1f}% of cap, gate (d) {verdict} (limit {mb(limit):.0f} MB)")
+        full_b = raw_bpr * STATIONS_PER_HOUR * min(hh, 60 * 24) + clean_f * STATIONS_PER_HOUR * hh + mart_b + arch_2y
+        print(f"  {hl} with clean full instead: {mb(full_b):.1f} MB = {pct(full_b):.1f}% of cap, "
+              f"{'PASS' if full_b <= limit else 'FAIL'}")
+
+
 if __name__ == "__main__":
-    main()
+    design_main() if "--design" in sys.argv else main()

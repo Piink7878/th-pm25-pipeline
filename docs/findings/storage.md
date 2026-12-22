@@ -86,3 +86,84 @@ Extra arithmetic from the measured numbers (no new measurement):
 - The 0.5 GB cap is treated as decimal (500,000,000 B). If it is binary (512 MiB), the percentages shift by about 2.4%. The verdict does not change.
 - Measured only on local Postgres 16. Supabase runs the same engine, but its on-disk overhead and free-tier accounting were not checked.
 - Only the live feed is measured hourly. The archive is daily and has no hourly rows.
+
+## Design options that fit
+
+Follow-up run, same method (local Postgres 16 on port 5433, scratch schema `scratch_storage` created and dropped). The live feed is latest-only, so hourly live data starts from collection (not backfilled). Horizons are therefore 3, 6 and 12 months: 2,190, 4,380 and 8,760 hours per station. The original FAIL result above is unchanged.
+
+Command:
+
+```
+$ export PM25_DB_PORT=5433 DATABASE_URL=postgresql://pm25:pm25@localhost:5433/pm25
+$ .venv/Scripts/python.exe -I scripts/measure_storage.py --design
+```
+
+Raw here uses a trimmed payload with random values per row (`station_id`, `ts`, `pm25` with `value`, `aqi`, `color_id`, `unit`). The feed has no unit field, so `unit` is a constant. The random values mean no compression effect; the payload is far below the 2 KB TOAST threshold anyway.
+
+Output (aggregates only):
+
+```
+trimmed payload: avg 126.8 B JSON per row
+raw_trim: rows 131040, total 37060608 B, table 31170560 B, indexes 5890048 B (15.9% of total), per row 282.8 B
+raw_trim_noidx: rows 131040, total 31170560 B, table 31170560 B, indexes 0 B (0.0% of total), per row 237.9 B
+clean_full: rows 131040, total 14909440 B, table 9019392 B, indexes 5890048 B (39.5% of total), per row 113.8 B
+clean_narrow: rows 131040, total 14188544 B, table 8298496 B, indexes 5890048 B (41.5% of total), per row 108.3 B
+mart: rows 56210, total 4333568 B, table 3055616 B, indexes 1277952 B (29.5% of total), per row 77.1 B
+arch_sd: rows 65700, total 5070848 B, table 3579904 B, indexes 1490944 B (29.4% of total), per row 77.2 B
+mart 2 yr (77 x 365 x 2 = 56210 rows): 4.33 MB
+archive station-day 2 yr (90 x 730 = 65700 rows): 5.07 MB; 14 yr (459900 rows): 35.50 MB
+A/B: layer size by live horizon (182 stations, hourly, latest-only from now)
+  raw trimmed, 3 months, no retention: 398580 rows, 112.7 MB = 22.5% of cap
+  raw trimmed, 3 months, 60-day retention: 262080 rows, 74.1 MB = 14.8% of cap
+  raw trimmed, 3 months, 90-day retention: 393120 rows, 111.2 MB = 22.2% of cap
+  clean narrow, 3 months: 398580 rows, 43.2 MB = 8.6% of cap
+  clean full, 3 months: 398580 rows, 45.3 MB = 9.1% of cap
+  raw trimmed, 6 months, no retention: 797160 rows, 225.5 MB = 45.1% of cap
+  raw trimmed, 6 months, 60-day retention: 262080 rows, 74.1 MB = 14.8% of cap
+  raw trimmed, 6 months, 90-day retention: 393120 rows, 111.2 MB = 22.2% of cap
+  clean narrow, 6 months: 797160 rows, 86.3 MB = 17.3% of cap
+  clean full, 6 months: 797160 rows, 90.7 MB = 18.1% of cap
+  raw trimmed, 12 months, no retention: 1594320 rows, 450.9 MB = 90.2% of cap
+  raw trimmed, 12 months, 60-day retention: 262080 rows, 74.1 MB = 14.8% of cap
+  raw trimmed, 12 months, 90-day retention: 393120 rows, 111.2 MB = 22.2% of cap
+  clean narrow, 12 months: 1594320 rows, 172.6 MB = 34.5% of cap
+  clean full, 12 months: 1594320 rows, 181.4 MB = 36.3% of cap
+D: recommended combination (raw trimmed, 60-day retention; clean narrow; mart 2 yr; archive station-day 2 yr)
+  6 months: raw 74.1 + clean 86.3 + mart 4.33 + archive 5.07 = 169.8 MB = 34.0% of cap, gate (d) PASS (limit 250 MB)
+  6 months with clean full instead: 174.2 MB = 34.8% of cap, PASS
+  12 months: raw 74.1 + clean 172.6 + mart 4.33 + archive 5.07 = 256.2 MB = 51.2% of cap, gate (d) FAIL (limit 250 MB)
+  12 months with clean full instead: 264.9 MB = 53.0% of cap, FAIL
+```
+
+### Scenario results (% of 500 MB cap)
+
+- A. Trimmed raw (282.8 B/row with the unique index). With 60-day retention: 74.1 MB (14.8%) at any horizon from 3 months up. With 90-day retention: 111.2 MB (22.2%). With no retention: 6 months 225.5 MB (45.1%), 12 months 450.9 MB (90.2%). Retention is what makes raw fit.
+- B. Clean, 3/6/12 months. Full (numeric, text): 45.3 / 90.7 / 181.4 MB (9.1 / 18.1 / 36.3%). Narrow (real, smallint): 43.2 / 86.3 / 172.6 MB (8.6 / 17.3 / 34.5%). The narrow row saves only 5.5 B/row (4.8%). Station ID as text and the two timestamps are most of the row, so the typing change is small.
+- C. Mart 2 years (77 x 365 x 2 = 56,210 rows): 4.33 MB (0.9%). Archive station-day, 90 stations x 365 days per year: 2 years (65,700 rows) = 5.07 MB (1.0%); 14 years (459,900 rows) = 35.5 MB (7.1%). The spec's 1-2 year backfill implies the 2-year figure. The 14-year figure is the full archive window (2554-2567 BE, 2011-2024 CE) and fits too, but only as a daily station-day table.
+- D. Recommended combination (raw trimmed with 60-day retention, clean narrow, mart 2 yr, archive station-day 2 yr):
+  - 6 months: 169.8 MB = 34.0% of cap. **PASS** (limit 250 MB).
+  - 12 months: 256.2 MB = 51.2% of cap. **FAIL**, over the limit by 6.2 MB.
+  - Using clean full instead of narrow: 6 months 34.8% PASS; 12 months 53.0% FAIL.
+
+### Index dominance and dropping an index
+
+- Indexes are a large share of every hourly table: 39.5% of clean full, 41.5% of clean narrow, 15.9% of raw trimmed, and about 30% of the mart and archive tables.
+- Dropping the raw unique index on (station_id, hour_utc) saves 44.9 B/row (282.8 to 237.9). At 60-day retention that is about 11.8 MB, which would bring 12 months to about 244 MB (48.9%), a PASS with about 5.6 MB of headroom. This is derived from the measured rows, not a separate measurement. The cost is that raw is no longer deduplicated on insert; dedupe would move to the clean build.
+- The clean unique index is needed for dedupe and is not a candidate for dropping.
+- Derived, not measured: retention to 30 days would give raw 37.1 MB (instead of 74.1 MB), bringing 12 months to about 219 MB (43.8%).
+
+### What must be done to stay inside 50%
+
+1. Raw: trimmed payload (about 127 B of JSON per row) with a retention job that deletes raw rows older than 60 days after the clean build. The job needs to run regularly, or raw grows past the 60-day figure.
+2. Either drop the raw unique index (append-only raw, dedupe in clean) or cut raw retention to 30 days. Either one keeps 12 months under 50%; the first is a much smaller margin.
+3. Clean: keep full hourly history at narrow typing (real, smallint); it is the largest long-term layer.
+4. Mart and archive: keep as is (under 10 MB combined for 2 years).
+
+### Concerns from this follow-up
+
+- The 12-month horizon is the decision point. As recommended, 12 months FAILS at 51.2%. Gate (d) passes only if the raw index is dropped or raw retention is shortened.
+- Retention figures assume the database reuses the space freed by deletes. Postgres does not return space to the OS on delete; it reuses it after vacuum. The steady-state size is therefore the retained rows at per-row bytes, but the peak can be higher until autovacuum catches up. This was not simulated.
+- Supabase free-tier accounting covers the whole database, not only these tables. The empty local scratch baseline was 7.7 MB (database size after drop, from the first run). Supabase's own catalogs and extensions were not measured, so the real headroom is smaller than these figures suggest.
+- Clean narrow saves only 5.5 B/row. Converting `station_id` text to a smallint key (with a station dimension table) would likely save more, but that was not measured.
+- Payload trimmed to about 127 B, below the brief's 150-250 B estimate. The live feed's PM2.5 block holds only `value`, `aqi` and `color_id`, so the measured payload is the realistic minimum for those fields.
+- All numbers are local Postgres 16 with synthetic values. The archive rows use synthetic station codes and province labels; no real archive or live values are in the database or the docs.
