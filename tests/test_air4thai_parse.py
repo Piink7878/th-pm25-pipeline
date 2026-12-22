@@ -228,3 +228,24 @@ def test_fixture_parses_three_stations_and_keeps_null_pm25():
     by_id = {h.station_id: h for h in parsed.hours}
     assert by_id["tst03"].payload["pm25"] is None
     assert by_id["tst01"].payload["pm25"] == "12.5"
+
+
+def test_float_or_none_returns_none_on_overflow():
+    from src.ingest.air4thai_parse import _float_or_none
+
+    assert _float_or_none(10**400) is None
+
+
+def test_dict_station_id_is_rejected_as_no_station_id():
+    parsed = parse_payload({"stations": [station(station_id={"x": 1})]})
+    assert parsed.rejected["no_station_id"] == 1
+    assert parsed.hours == [] and parsed.stations == []
+
+
+def test_non_string_name_and_type_fields_become_none():
+    row = station()
+    row["nameTH"] = ["not", "text"]
+    row["nameEN"] = 42
+    row["stationType"] = {"kind": "x"}
+    ref = parse_payload({"stations": [row]}).stations[0]
+    assert (ref.name_th, ref.name_en, ref.station_type) == (None, None, None)

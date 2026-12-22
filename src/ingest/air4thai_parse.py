@@ -37,7 +37,7 @@ class ParsedPoll:
 def _float_or_none(value):
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None
 
@@ -50,6 +50,10 @@ def _hour_utc(date_value, time_value):
         f"{date_value.strip()} {time_value.strip()}", "%Y-%m-%d %H:%M"
     )
     return local.replace(minute=0, tzinfo=BANGKOK).astimezone(timezone.utc)
+
+
+def _text_or_none(value):
+    return value if isinstance(value, str) else None
 
 
 def _province_label(area_en):
@@ -74,7 +78,8 @@ def parse_payload(payload: dict) -> ParsedPoll:
         if not isinstance(raw, dict):
             rejected["no_station_id"] += 1
             continue
-        station_id = str(raw.get("stationID") or "").strip().lower()
+        raw_id = raw.get("stationID")
+        station_id = raw_id.strip().lower() if isinstance(raw_id, str) else ""
         if not station_id:
             rejected["no_station_id"] += 1
             continue
@@ -104,13 +109,13 @@ def parse_payload(payload: dict) -> ParsedPoll:
         area_en = raw.get("areaEN") if isinstance(raw.get("areaEN"), str) else None
         stations[station_id] = StationRef(
             station_id=station_id,
-            name_th=raw.get("nameTH"),
-            name_en=raw.get("nameEN"),
+            name_th=_text_or_none(raw.get("nameTH")),
+            name_en=_text_or_none(raw.get("nameEN")),
             area_en=area_en,
             province_label=_province_label(area_en),
             lat=_float_or_none(raw.get("lat")),
             lon=_float_or_none(raw.get("long")),
-            station_type=raw.get("stationType"),
+            station_type=_text_or_none(raw.get("stationType")),
         )
 
     hour_values = list(hours.values())
