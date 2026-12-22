@@ -4,6 +4,10 @@ Thai PM2.5 data pipeline (work in progress).
 
 status: work in progress
 
+## Data collection
+
+The Air4Thai live feed is latest-only: it shows the current readings and no history. The pipeline polls it every 30 minutes, so hours missed while polling is down are unrecoverable. GitHub scheduled workflows can be delayed, and they pause after 60 days of repo inactivity.
+
 ## Run locally
 
 ```sh
