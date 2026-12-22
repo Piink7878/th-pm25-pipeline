@@ -1,0 +1,20 @@
+title = "pm25 pipeline gitleaks config"
+
+[extend]
+useDefault = true
+
+# Database URLs with embedded credentials (the default rules miss these).
+[[rules]]
+id = "database-url-with-credentials"
+description = "Database URL with an embedded username and password"
+regex = '''postgres(?:ql)?://[^:\s/]+:[^@\s]+@[^\s]+'''
+keywords = ["postgres"]
+tags = ["database", "credentials"]
+
+[allowlist]
+description = "Known-safe local and test values"
+# local docker-compose default, the CI service container (ci.yml), and tests with the dummy u:p
+regexes = [
+  '''postgres(?:ql)?://pm25:pm25@(?:localhost|127\.0\.0\.1):\d+/pm25''',
+  '''postgres(?:ql)?://u:p@''',
+]
