@@ -69,7 +69,7 @@ Gate for Part 3: the stuck rule and station-day means must not be treated as val
 ## Step 2 exit check: re-run changes nothing
 
 - Local (port 5433): stub tests (md5 over the table before and after) are `tests/test_ingest_live.py::test_second_identical_run_inserts_nothing` and `tests/test_archive_load.py` (lines 30-33).
-- Test note (final review run at 27ba7b2, local port 5433): 116 integration + 92 unit passed. The 116 is the full suite, which includes the 24 integration tests; the unit-only run is the 92.
+- Test note (final review runs, local port 5433): at 27ba7b2 the full suite was 116 passed (92 unit + 24 integration); at 7234492 it is 118 passed (93 unit + 25 integration).
 - Supabase: archive run 2 (re-run) reports `unchanged` 15272 (2566) and 34420 (2567), table above. Query Q5: 49692 rows, 0 duplicate `(station_id, date_bkk)`.
 - Live back-to-back polls: run 51154244678 inserted 181 (all at 19:00 UTC except 21 older hours); run 51170010395 inserted 160, existing 21, conflicting 0. Query Q6 shows the 160 inserted rows are all newer than the same station's poll-1 hour (0 of 160 joined stations went backwards), and they sit at 20:00 (39) and 21:00 (121). The 21 existing are the 21 stations whose poll-1 hour was older than 19:00 (11 at 16:00, 4 at 10:00, 6 singles). This matches the counts; it is inferred, because existing rows are not logged per row.
 - The 21 existing are 12% of the stations, not a high share. The brief's "rows_existing high" expectation applies to 30-minute back-to-back polls, which need the scheduled runs (PENDING). The two manual runs were 75 minutes apart, so most stations had advanced.

@@ -7,7 +7,7 @@
 
 # Part 1: go/no-go record
 
-Thresholds were fixed before measuring. Status as of 2026-12-23 UTC. `OPEN` and `DESIGN CHANGE` items are not closed yet.
+Thresholds were fixed before measuring. Status as of 2026-12-22 UTC. `OPEN` and `DESIGN CHANGE` items are not closed yet.
 
 | Gate | Result | Evidence |
 |---|---|---|
@@ -75,3 +75,5 @@ The Air4Thai leaf certificate expires 2026-12-29 07:32 UTC. The outcome is not r
 - Archive status value `archive`.
 - Province canonicalisation seed.
 - MOBILE stations via `ref.station.station_type`.
+
+Gate criterion (written before the recheck): the PM2.5 field is treated as an hourly reading only if, after at least 24 h of collection, the share of consecutive-hour pairs with an identical value is below 10% for stations reporting 24 consecutive hours and the median absolute hour-to-hour change is clearly larger than that of a 24 h rolling mean computed from the same rows; otherwise Part 3 flags/stuck rules and station-day means are re-scoped.
