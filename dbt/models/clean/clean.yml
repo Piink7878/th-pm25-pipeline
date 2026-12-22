@@ -1,0 +1,287 @@
+version: 2
+
+models:
+  - name: clean_station_hour
+    columns:
+      - name: station_id
+        data_tests:
+          - not_null
+      - name: hour_utc
+        data_tests:
+          - not_null
+      - name: is_valid
+        data_tests:
+          - not_null
+  - name: clean_station_day_archive
+    columns:
+      - name: station_id
+        data_tests:
+          - not_null
+      - name: date_bkk
+        data_tests:
+          - not_null
+      - name: is_valid
+        data_tests:
+          - not_null
+
+unit_tests:
+  - name: unit_clean_flags_sentinel_minus_one
+    model: clean_station_hour
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '-1', n_versions: 1}
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {station_id: 'S1', pm25: null, flag_sentinel: true, flag_negative_or_null: true, flag_out_of_range: false, is_valid: false}
+
+  - name: unit_clean_flags_negative_five
+    model: clean_station_hour
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '-5', n_versions: 1}
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {station_id: 'S1', pm25: -5, flag_sentinel: false, flag_negative_or_null: true, flag_out_of_range: true, is_valid: false}
+
+  - name: unit_clean_flags_dash_and_empty
+    model: clean_station_hour
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '-', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '', n_versions: 1}
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', pm25: null, flag_sentinel: true, flag_negative_or_null: true, flag_out_of_range: false, is_valid: false}
+        - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', pm25: null, flag_sentinel: false, flag_negative_or_null: true, flag_out_of_range: false, is_valid: false}
+
+  - name: unit_clean_999_is_sentinel_not_out_of_range
+    model: clean_station_hour
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '999', n_versions: 1}
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {station_id: 'S1', pm25: null, flag_sentinel: true, flag_negative_or_null: false, flag_out_of_range: false, is_valid: false}
+
+  - name: unit_clean_1500_is_out_of_range
+    model: clean_station_hour
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '1500', n_versions: 1}
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {station_id: 'S1', pm25: 1500, flag_sentinel: false, flag_negative_or_null: false, flag_out_of_range: true, is_valid: false}
+
+  - name: unit_clean_stuck_11_not_flagged_12_flagged
+    model: clean_station_hour
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 02:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 03:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 04:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 05:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 06:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 07:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 08:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 09:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 10:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {hour_utc: '2026-12-20 00:00:00+00', flag_stuck: false, is_valid: true}
+        - {hour_utc: '2026-12-20 01:00:00+00', flag_stuck: false, is_valid: true}
+        - {hour_utc: '2026-12-20 02:00:00+00', flag_stuck: false, is_valid: true}
+        - {hour_utc: '2026-12-20 03:00:00+00', flag_stuck: false, is_valid: true}
+        - {hour_utc: '2026-12-20 04:00:00+00', flag_stuck: false, is_valid: true}
+        - {hour_utc: '2026-12-20 05:00:00+00', flag_stuck: false, is_valid: true}
+        - {hour_utc: '2026-12-20 06:00:00+00', flag_stuck: false, is_valid: true}
+        - {hour_utc: '2026-12-20 07:00:00+00', flag_stuck: false, is_valid: true}
+        - {hour_utc: '2026-12-20 08:00:00+00', flag_stuck: false, is_valid: true}
+        - {hour_utc: '2026-12-20 09:00:00+00', flag_stuck: false, is_valid: true}
+        - {hour_utc: '2026-12-20 10:00:00+00', flag_stuck: false, is_valid: true}
+
+  - name: unit_clean_stuck_12_flagged
+    model: clean_station_hour
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 02:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 03:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 04:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 05:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 06:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 07:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 08:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 09:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 10:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 11:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {hour_utc: '2026-12-20 00:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-20 01:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-20 02:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-20 03:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-20 04:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-20 05:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-20 06:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-20 07:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-20 08:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-20 09:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-20 10:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-20 11:00:00+00', flag_stuck: true, is_valid: false}
+
+  - name: unit_clean_gap_breaks_stuck_run
+    description: Six identical hours, a missing hour, then six more. Twelve identical readings, but no run of 12 consecutive hours.
+    model: clean_station_hour
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 02:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 03:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 04:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 05:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 07:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 08:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 09:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 10:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 11:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 12:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {hour_utc: '2026-12-20 00:00:00+00', flag_stuck: false}
+        - {hour_utc: '2026-12-20 01:00:00+00', flag_stuck: false}
+        - {hour_utc: '2026-12-20 02:00:00+00', flag_stuck: false}
+        - {hour_utc: '2026-12-20 03:00:00+00', flag_stuck: false}
+        - {hour_utc: '2026-12-20 04:00:00+00', flag_stuck: false}
+        - {hour_utc: '2026-12-20 05:00:00+00', flag_stuck: false}
+        - {hour_utc: '2026-12-20 07:00:00+00', flag_stuck: false}
+        - {hour_utc: '2026-12-20 08:00:00+00', flag_stuck: false}
+        - {hour_utc: '2026-12-20 09:00:00+00', flag_stuck: false}
+        - {hour_utc: '2026-12-20 10:00:00+00', flag_stuck: false}
+        - {hour_utc: '2026-12-20 11:00:00+00', flag_stuck: false}
+        - {hour_utc: '2026-12-20 12:00:00+00', flag_stuck: false}
+
+  - name: unit_clean_sentinel_rows_do_not_extend_run
+    description: Six identical hours, a sentinel hour, then six more identical hours. The sentinel row is not part of any run.
+    model: clean_station_hour
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 02:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 03:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 04:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 05:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 06:00:00+00', date_bkk: '2026-12-20', pm25_raw: '-1', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 07:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 08:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 09:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 10:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 11:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 12:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {hour_utc: '2026-12-20 00:00:00+00', flag_sentinel: false, flag_stuck: false}
+        - {hour_utc: '2026-12-20 01:00:00+00', flag_sentinel: false, flag_stuck: false}
+        - {hour_utc: '2026-12-20 02:00:00+00', flag_sentinel: false, flag_stuck: false}
+        - {hour_utc: '2026-12-20 03:00:00+00', flag_sentinel: false, flag_stuck: false}
+        - {hour_utc: '2026-12-20 04:00:00+00', flag_sentinel: false, flag_stuck: false}
+        - {hour_utc: '2026-12-20 05:00:00+00', flag_sentinel: false, flag_stuck: false}
+        - {hour_utc: '2026-12-20 06:00:00+00', flag_sentinel: true, flag_stuck: false}
+        - {hour_utc: '2026-12-20 07:00:00+00', flag_sentinel: false, flag_stuck: false}
+        - {hour_utc: '2026-12-20 08:00:00+00', flag_sentinel: false, flag_stuck: false}
+        - {hour_utc: '2026-12-20 09:00:00+00', flag_sentinel: false, flag_stuck: false}
+        - {hour_utc: '2026-12-20 10:00:00+00', flag_sentinel: false, flag_stuck: false}
+        - {hour_utc: '2026-12-20 11:00:00+00', flag_sentinel: false, flag_stuck: false}
+        - {hour_utc: '2026-12-20 12:00:00+00', flag_sentinel: false, flag_stuck: false}
+
+  - name: unit_clean_archive_flags
+    model: clean_station_day_archive
+    given:
+      - input: ref('stg_archive_station_day')
+        rows:
+          - {station_id: 'S1', date_bkk: '2024-01-01', pm25: 45}
+          - {station_id: 'S1', date_bkk: '2024-01-02', pm25: null}
+          - {station_id: 'S1', date_bkk: '2024-01-03', pm25: -5}
+          - {station_id: 'S1', date_bkk: '2024-01-04', pm25: 1500}
+    expect:
+      rows:
+        - {date_bkk: '2024-01-01', pm25: 45, flag_out_of_range: false, flag_negative_or_null: false, is_valid: true}
+        - {date_bkk: '2024-01-02', pm25: null, flag_out_of_range: false, flag_negative_or_null: true, is_valid: false}
+        - {date_bkk: '2024-01-03', pm25: -5, flag_out_of_range: true, flag_negative_or_null: true, is_valid: false}
+        - {date_bkk: '2024-01-04', pm25: 1500, flag_out_of_range: true, flag_negative_or_null: false, is_valid: false}

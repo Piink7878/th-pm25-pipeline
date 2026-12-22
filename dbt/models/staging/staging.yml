@@ -1,0 +1,29 @@
+version: 2
+
+unit_tests:
+  - name: unit_stg_latest_version_wins_and_counts_versions
+    description: Two payloads for the same station-hour; the later ingested_at wins and n_versions counts both.
+    model: stg_air4thai_station_hour
+    given:
+      - input: source('raw', 'air4thai_station_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', payload: '{"pm25": "20"}', ingested_at: '2026-12-20 00:05:00+00', poll_id: 1}
+      - input: source('raw', 'air4thai_revision')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', payload: '{"pm25": "25"}', ingested_at: '2026-12-20 01:00:00+00', poll_id: 2}
+    expect:
+      rows:
+        - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '25', n_versions: 2}
+
+  - name: unit_stg_bkk_date_boundary
+    description: 17:00 UTC is the next Bangkok day (UTC+7).
+    model: stg_air4thai_station_hour
+    given:
+      - input: source('raw', 'air4thai_station_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-21 17:00:00+00', payload: '{"pm25": "20"}', ingested_at: '2026-12-21 17:05:00+00', poll_id: 1}
+      - input: source('raw', 'air4thai_revision')
+        rows: []
+    expect:
+      rows:
+        - {station_id: 'S1', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '20', n_versions: 1}
