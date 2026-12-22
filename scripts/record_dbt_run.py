@@ -21,6 +21,11 @@ from src.target import add_target_argument, connect_target  # noqa: E402
 DEFAULT_RESULTS = ROOT / "dbt" / "target" / "run_results.json"
 
 
+def is_build_result(data: dict) -> bool:
+    # dbt-build.yml records with `if: always()`, so a failed seed step would reach here too
+    return (data.get("args") or {}).get("which") == "build"
+
+
 def summarize_run_results(data: dict) -> dict:
     built = skipped = passed = failed = warned = 0
     errored = False
@@ -73,7 +78,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seeded-fault", action="store_true")
     args = parser.parse_args(argv)
     try:
-        summary = summarize_run_results(json.loads(args.results.read_text(encoding="utf-8")))
+        data = json.loads(args.results.read_text(encoding="utf-8"))
+        if not is_build_result(data):
+            print("not a build result")
+            return 1
+        summary = summarize_run_results(data)
         with connect_target(args.target) as conn:
             with conn.transaction():
                 conn.execute(

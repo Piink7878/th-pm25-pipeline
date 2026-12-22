@@ -76,6 +76,35 @@ def test_unknown_status_counts_as_error():
     assert summary["status"] == "error"
 
 
+def test_build_result_is_accepted():
+    assert rec.is_build_result({"args": {"which": "build"}, "results": []}) is True
+
+
+def test_seed_result_is_rejected():
+    assert rec.is_build_result({"args": {"which": "seed"}, "results": []}) is False
+
+
+def test_missing_args_is_rejected():
+    assert rec.is_build_result({"results": []}) is False
+    assert rec.is_build_result({"args": None, "results": []}) is False
+
+
+@pytest.mark.parametrize("which", ["seed", None])
+def test_main_refuses_non_build_result_and_records_nothing(tmp_path, monkeypatch, capsys, which):
+    path = tmp_path / "run_results.json"
+    data = _results(("seed.pm25.province_alias", "success"))
+    if which is not None:
+        data["args"] = {"which": which}
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    def must_not_connect(*args, **kwargs):
+        raise AssertionError("connected for a non-build result")
+
+    monkeypatch.setattr(rec, "connect_target", must_not_connect)
+    assert rec.main(["--target", "local", "--results", str(path)]) == 1
+    assert capsys.readouterr().out.strip() == "not a build result"
+
+
 def test_missing_results_file_prints_type_only(tmp_path, capsys):
     rc = rec.main(["--target", "local", "--results", str(tmp_path / "absent.json")])
     out = capsys.readouterr().out
@@ -89,10 +118,10 @@ def test_record_inserts_one_row_and_never_prints_host(migrated_db, tmp_path, mon
 
     dsn = os.environ["DATABASE_URL"]
     path = tmp_path / "run_results.json"
-    path.write_text(json.dumps(_results(
+    path.write_text(json.dumps({"args": {"which": "build"}, **_results(
         ("model.pm25.clean_station_hour", "success"),
         ("test.pm25.gate_valid_share_recent_days", "fail"),
-    )), encoding="utf-8")
+    )}), encoding="utf-8")
     monkeypatch.setenv("GITHUB_RUN_ID", "424242")
 
     assert rec.main(["--target", "local", "--results", str(path), "--seeded-fault"]) == 0

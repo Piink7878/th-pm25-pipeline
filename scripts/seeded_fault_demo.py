@@ -57,7 +57,10 @@ def report(step: str, ok: bool, detail: str = "") -> None:
 def refuse_reason(dsn: str) -> str | None:
     # checked on the DSN before connecting, so a remote URL is never even opened
     params = conninfo_to_dict(dsn)
-    if (params.get("host") or "localhost") not in LOCAL_HOSTS:
+    host = params.get("host")
+    if not host:
+        return "no explicit host in DSN"
+    if host not in LOCAL_HOSTS:
         return "host is not local"
     if params.get("hostaddr") and params["hostaddr"] not in LOCAL_HOSTS:
         return "hostaddr is not local"
@@ -174,6 +177,10 @@ def run(conn) -> None:
     restored = last_results()
     report("5 restored build passes", restored["status"] == "ok",
            f"removed={removed} status={restored['status']}")
+    # Review Focus 6: removing the seeded batch must give back the baseline mart exactly
+    restored_count, restored_hash = mart_checksum(conn)
+    report("5b restored mart matches baseline", (restored_count, restored_hash) == (base_count, base_hash),
+           f"mart_rows={restored_count} checksum={restored_hash[:12]}")
 
 
 def main() -> int:

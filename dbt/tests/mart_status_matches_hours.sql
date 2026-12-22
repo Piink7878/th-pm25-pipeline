@@ -16,5 +16,7 @@ where
     -- archive: 'archive' only with valid values, 'missing' without
     or (source = 'archive' and status not in ('archive', 'missing'))
     or (source = 'live' and status = 'archive')
+    -- archive: no hour count, and missing exactly when no station contributes
+    or (source = 'archive' and (hours_behind is not null or (status = 'missing') is distinct from (stations_used = 0)))
     -- any row: a null value is exactly the missing status
     or ((status = 'missing') <> (pm25_mean is null))

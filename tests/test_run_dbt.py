@@ -106,6 +106,20 @@ def test_main_supabase_output_masks_host_user_and_password(monkeypatch, capsys):
     assert "***" in out
 
 
+def test_main_supabase_outside_actions_prints_no_mask_lines(monkeypatch, capsys):
+    dsn = "postgresql://postgres.zzref:zzpw@zz-fake.invalid:6543/postgres"
+    monkeypatch.setenv("SUPABASE_DB_URL", dsn)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    leak = "connection to zz-fake.invalid as postgres.zzref with zzpw failed"
+    monkeypatch.setattr(run_dbt.subprocess, "Popen", lambda *a, **k: FakeProc([leak + "\n"]))
+    assert run_dbt.main(["--target", "supabase", "--", "run"]) == 0
+    out = capsys.readouterr().out
+    assert "::add-mask::" not in out
+    for secret in ("zz-fake.invalid", "postgres.zzref", "zzpw"):
+        assert secret not in out
+    assert "***" in out
+
+
 def test_child_env_forces_utf8_and_unicode_output_passes_through(monkeypatch, capsys):
     monkeypatch.setenv("DATABASE_URL", LOCAL_DSN)
     seen = {}
