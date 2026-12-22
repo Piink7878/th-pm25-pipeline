@@ -74,15 +74,19 @@ def _number(cell: str) -> float | None:
 
 def _station_groups(columns: list[str]) -> dict[str, list[str]]:
     # Refuse headers that are not station codes rather than emit them as stations
+    names = set(columns)
     ids = {_station_id(c) for c in columns}
     groups: dict[str, list[str]] = {}
     for column in columns:
         station = _station_id(column)
-        base = re.sub(r"\.\d+$", "", station)
+        # pandas renames a repeated header to "<name>.N"; the base name is checked on the raw column
+        raw_base = re.sub(r"\.\d+$", "", column)
+        id_base = re.sub(r"\.\d+$", "", station)
         if (
             column.startswith("Unnamed:")
             or station in UNEXPECTED_HEADERS
-            or (base != station and base in ids)
+            or (raw_base != column and raw_base in names)
+            or (id_base != station and id_base in ids)
         ):
             raise ValueError("unexpected station header")
         groups.setdefault(station, []).append(column)
@@ -95,6 +99,8 @@ def parse_archive_csv(path: str, year_be: int) -> ParsedArchive:
     text, encoding, _ = read_text(path)
     df = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
     df.columns = [c.strip() for c in df.columns]
+    if len(set(df.columns)) != len(df.columns):
+        raise ValueError("unexpected station header")
     dates = df["Date"].str.strip()
     filled = [v for v in dates if v]
     order = _detect_date_order(filled, year_be - 543)

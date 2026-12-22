@@ -129,7 +129,8 @@ def test_suffixed_header_with_trailing_space_merges_with_plain_code(tmp_path):
     "header",
     ["Date,10T,\n01/13/2021,1,2\n", "Date,10T,10T\n01/13/2021,1,2\n",
      "Date,10T,Average\n01/13/2021,1,2\n", "Date,10T,MEAN\n01/13/2021,1,2\n",
-     "Date,10T,total\n01/13/2021,1,2\n", "Date,10T,avg\n01/13/2021,1,2\n"],
+     "Date,10T,total\n01/13/2021,1,2\n", "Date,10T,avg\n01/13/2021,1,2\n",
+     "Date,72T(ใหม่),72T(ใหม่)\n01/13/2021,1,2\n", "Date,10T,10T \n01/13/2021,1,2\n"],
 )
 def test_unexpected_headers_raise(tmp_path, header):
     with pytest.raises(ValueError, match="unexpected station header"):
