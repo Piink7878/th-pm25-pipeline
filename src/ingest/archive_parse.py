@@ -72,9 +72,9 @@ def _number(cell: str) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def _station_groups(columns: list[str]) -> dict[str, list[str]]:
+def _station_groups(columns: list[str], all_columns: list[str]) -> dict[str, list[str]]:
     # Refuse headers that are not station codes rather than emit them as stations
-    names = set(columns)
+    names = set(all_columns)
     ids = {_station_id(c) for c in columns}
     groups: dict[str, list[str]] = {}
     for column in columns:
@@ -91,6 +91,9 @@ def _station_groups(columns: list[str]) -> dict[str, list[str]]:
             raise ValueError("unexpected station header")
         groups.setdefault(station, []).append(column)
     for group in groups.values():
+        # two columns of one station at the same priority (e.g. 10T and 10t) cannot be merged
+        if len({_priority(c) for c in group}) != len(group):
+            raise ValueError("unexpected station header")
         group.sort(key=_priority, reverse=True)
     return groups
 
@@ -107,7 +110,7 @@ def parse_archive_csv(path: str, year_be: int) -> ParsedArchive:
     fmt = DATE_FORMATS[order]
 
     value_columns = [c for c in df.columns if c != "Date"]
-    groups = _station_groups(value_columns)
+    groups = _station_groups(value_columns, list(df.columns))
 
     days: list[StationDay] = []
     seen: set[date] = set()

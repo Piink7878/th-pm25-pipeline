@@ -160,3 +160,15 @@ def test_priority_new_over_plain_over_old(tmp_path):
         ("72t", date(2021, 1, 16)): 6.0,
     }
     assert result.code_merge_conflicts == 3
+
+
+def test_same_priority_case_variant_columns_raise(tmp_path):
+    path = _csv(tmp_path, "Date,10T,10t\n01/13/2021,5,6\n")
+    with pytest.raises(ValueError, match="unexpected station header"):
+        parse_archive_csv(path, 2564)
+
+
+def test_repeated_date_header_raises(tmp_path):
+    path = _csv(tmp_path, "Date,10T,Date\n01/13/2021,5,01/13/2021\n")
+    with pytest.raises(ValueError, match="unexpected station header"):
+        parse_archive_csv(path, 2564)
