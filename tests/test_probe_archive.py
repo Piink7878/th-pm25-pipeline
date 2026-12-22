@@ -55,3 +55,14 @@ def test_profile_month_first_dates(tmp_path):
     path = tmp_path / "mdy.csv"
     path.write_text("Date,PM25\n1/31/2021,20\n12/1/2021,30\n", encoding="utf-8")
     assert profile_csv(str(path))["date_range"] == ("2021-01-31", "2021-12-01")
+
+
+def test_read_text_returns_text_encoding_and_bom(tmp_path):
+    from src.probe.archive import read_text
+
+    bom = tmp_path / "bom.csv"
+    bom.write_bytes("\ufeffdate\n".encode("utf-8"))
+    assert read_text(str(bom)) == ("date\n", "utf-8-sig", True)
+    thai = tmp_path / "thai.csv"
+    thai.write_bytes("วันที่\n".encode("cp874"))
+    assert read_text(str(thai)) == ("วันที่\n", "cp874", False)

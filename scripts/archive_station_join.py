@@ -15,7 +15,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.probe.archive import _read_text  # noqa: E402
+from src.probe.archive import read_text  # noqa: E402
 
 LIVE = ROOT / "samples" / "air4thai_live.json"
 ARCHIVE_FILES = [
@@ -48,7 +48,7 @@ def main() -> int:
 
     unmatched_by_file = []
     for path in ARCHIVE_FILES:
-        text, _, _ = _read_text(str(path))
+        text, _, _ = read_text(str(path))
         columns = [c for c in pd.read_csv(io.StringIO(text), dtype=str, nrows=0).columns if c != "Date"]
         codes = {norm_code(c) for c in columns}
         matched = {c for c in codes if c in live}

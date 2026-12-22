@@ -11,7 +11,7 @@ DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y")
 BOM = b"\xef\xbb\xbf"
 
 
-def _read_text(path: str) -> tuple[str, str, bool]:
+def read_text(path: str) -> tuple[str, str, bool]:
     raw = Path(path).read_bytes()
     has_bom = raw.startswith(BOM)
     try:
@@ -45,7 +45,7 @@ def _sentinel_token(value: str):
 
 
 def profile_csv(path: str) -> dict:
-    text, encoding, has_bom = _read_text(path)
+    text, encoding, has_bom = read_text(path)
     df = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
     stripped = df.apply(lambda s: s.str.strip())
     rows = len(df)
