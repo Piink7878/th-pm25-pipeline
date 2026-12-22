@@ -77,3 +77,60 @@ The Air4Thai leaf certificate expires 2026-12-29 07:32 UTC. The outcome is not r
 - MOBILE stations via `ref.station.station_type`.
 
 Gate criterion (written before the recheck): the PM2.5 field is treated as an hourly reading only if, after at least 24 h of collection, the share of consecutive-hour pairs with an identical value is below 10% for stations reporting 24 consecutive hours and the median absolute hour-to-hour change is clearly larger than that of a 24 h rolling mean computed from the same rows; otherwise Part 3 flags/stuck rules and station-day means are re-scoped.
+
+# Part 3: results and decisions
+
+Evidence and queries: `docs/findings/dbt.md`. Aggregates only; run IDs are GitHub Actions run numbers.
+
+## Part 3 results
+- First real `dbt build` on Supabase: Actions run 51197484791 (2026-12-22 about 23:26-23:29 UTC). Seed PASS=2; build PASS=50 WARN=0 ERROR=0 SKIP=0. Recorded in `ops.dbt_run` as `ok`, built 10, passed 40, failed 0, warned 0. Log checked: no host, user, project ref or password.
+- CI run 51197145429: all three jobs green. Its `dbt-build` job ran on an empty Postgres 16 service container, so it is not real data.
+- Live (547 station-hours, 181 stations, 13 distinct hours): 539 valid. Flags: `negative_or_null` 8, all `-1` (no JSON null), `out_of_range` 0, `stuck` 0.
+- Archive (49,692 station-days): all valid. `out_of_range` 0, `negative_or_null` 0.
+- Mart: `mart_province_day` holds 31,793 archive rows and 74 live rows (74 provinces, one day, all `missing`). `mart_station_day` is empty (0 rows): no station-day has 12 valid hours yet.
+- Source freshness of `raw.air4thai_station_hour`: PASS (warn after 3 h, error after 12 h).
+- The gate did not trip on real data. Its tests (`gate_valid_share_recent_days`, `gate_unmapped_station_share`, `gate_future_hours`) all passed.
+- Hourly vs 24-hour rolling: **inconclusive.** The Part 2 criterion needs 24 consecutive hours per station. The longest run here is 4 hours, so the criterion cannot be evaluated. Stuck rule and station-day means stay unvalidated until it can be.
+
+## Status thresholds (as built)
+Province-day status in `mart.mart_province_day`:
+- Live: `missing` if no station contributes; `complete` if `hours_behind` >= 22; `partial` if >= 12; otherwise `missing`. A live mean is published only when `hours_behind` >= 12.
+- Archive: `archive` if any station contributes, otherwise `missing`.
+- `hours_behind` counts distinct valid UTC hours per province per BKK day, over `clean.clean_station_hour`.
+
+Gates on the candidate (`clean.mart_province_day_candidate`; only the mart is protected by these):
+- Valid-share: a BKK day from the last 3 days with >= 100 station-hours must be at least 50% valid. Error severity.
+- Unmapped share: more than 10% of non-mobile stations without a province fails. Error severity.
+- Future hours: any station-hour more than 1 h after now fails. Error severity.
+- The flag and status rules have unit tests; the build runs 23 dbt unit tests.
+
+## Latest version wins
+`stg_air4thai_station_hour` takes, per (station, hour), the row with the latest `ingested_at` (then highest `poll_id`) across the first payload (`raw.air4thai_station_hour`) and the later payloads (`raw.air4thai_revision`). `n_versions` counts the payloads. This supersedes "first payload kept" as the decision for clean output; the raw tables are unchanged.
+
+## MOBILE exclusion
+Stations with `station_type = 'MOBILE'` (10 of 181 live stations) are excluded from the province mapping, the mart, and the unmapped-share gate. Their hourly rows stay in `clean.clean_station_hour`; `clean.dim_station` carries `is_mobile`.
+
+## Archive precedence and the 2025 hole
+- A province-day with any archive row takes its archive value, and live rows for that day are dropped from the mart.
+- The archive covers 2023-01-01 to 2023-06-30 and calendar 2024 (`docs/decisions.md`, Part 2). There is no 2025 archive file, and 2023 H2 is also missing (the upstream 2566 file stops at 2023-06-30). Live data starts 2026-12-22 (UTC), so 2025 and most of 2026 have no province-day rows at all. This is a known hole, not a bug.
+- Archive station codes with no live station: 7 per year (2023: 7 of 87; 2024: 7 of 96). They stay in archive clean. They are not in the mart, because the mart maps stations through the live province label.
+
+## Province seed provenance
+- `dbt/seeds/province_alias.csv` (75 rows) maps `label_key` to `province`. The label key is the last segment of the live feed's `areaEN`, whitespace collapsed and case-folded (Part 1 decision). The label-to-province pairs come from the live feed, not from an external source. Every live non-mobile station maps (0 unmapped).
+- `dbt/seeds/sentinel_values.csv`: tokens `token`, `-1`, `999`, `-`. These are flagged `sentinel`.
+
+## Known limits
+- `day_closed` means the calendar BKK day has ended. It does not mean the data are final: late hours or revisions can still arrive.
+- `first_day` (the first mart day) is the earliest BKK date of `ingested_at` among deduplicated staging rows. This is the first day the pipeline saw data, not the first day a station reported.
+- `mart.mart_station_day` is published without a candidate gate. Its only gate is the upstream clean-layer tests. Upgrade: add a candidate model if a consumer outside the gate reads it.
+- The valid-share gate evaluates whole BKK days. Valid hours earlier in the day dilute an outage, so a short outage trips it only when half of that day's rows are invalid.
+- The stuck rule needs 12 consecutive identical hours. The stuck flag is structurally 0 on current data and untested on real data.
+
+## What Part 4 inherits
+- **Scheduled build:** the cron has not fired yet (as of 2026-12-22 23:30 UTC). This is open. `dbt-build` is manual only (`workflow_dispatch`).
+- **Incremental and reprocess window:** the build is a full refresh; no window exists yet. Raw is kept 60 days (G2, `docs/decisions.md` Part 2). Part 4 sets the rebuild window.
+- **Revision metrics:** `n_versions` per clean row, plus the `raw.air4thai_revision` table (row count not yet measured on Supabase).
+- **`ops.dbt_run` metrics:** one row per build with status, counts and failed-test IDs. A seeded-fault row is local evidence only.
+- **Stale poll rows:** a `running` poll row older than 10 minutes counts as failed.
+- **TLS:** `verify-full` for Supabase is planned for Part 4 (`sslmode=require` is used now, see `docs/findings/dbt.md`).
+- **Stuck and station-day validation:** the hourly vs 24-hour check is still open (see above).
