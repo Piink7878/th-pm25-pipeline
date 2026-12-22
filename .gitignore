@@ -3,3 +3,6 @@
 samples/
 __pycache__/
 .venv/
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/

@@ -1,0 +1,73 @@
+import pytest
+
+from scripts import run_dbt
+
+LOCAL_DSN = "postgresql://pm25:pm25@localhost:5433/pm25"
+REMOTE_DSN = "postgresql://postgres.abcref:s3cret@db.example.invalid:6543/postgres"
+
+
+def test_build_env_exact_dict_for_sample_dsn():
+    assert run_dbt.build_env(LOCAL_DSN) == {
+        "DBT_HOST": "localhost",
+        "DBT_PORT": "5433",
+        "DBT_USER": "pm25",
+        "DBT_PASSWORD": "pm25",
+        "DBT_DBNAME": "pm25",
+        "DBT_SSLMODE": "prefer",
+        "DO_NOT_TRACK": "1",
+    }
+
+
+def test_build_env_sslmode_require_for_remote_host():
+    env = run_dbt.build_env(REMOTE_DSN)
+    assert env["DBT_SSLMODE"] == "require"
+    assert env["DBT_PORT"] == "6543"
+
+
+def test_build_env_local_keeps_prefer():
+    assert run_dbt.build_env(LOCAL_DSN)["DBT_SSLMODE"] == "prefer"
+
+
+def test_redact_removes_host_password_and_user():
+    text = "could not connect to db.example.invalid as postgres.abcref with s3cret"
+    out = run_dbt.redact(text, ["db.example.invalid", "s3cret", "postgres.abcref"])
+    assert "db.example.invalid" not in out
+    assert "s3cret" not in out
+    assert "postgres.abcref" not in out
+    assert out.count("***") == 3
+
+
+def test_redact_removes_ipv4_addresses():
+    out = run_dbt.redact("host 10.20.30.40 and 192.168.1.1 refused", [])
+    assert "10.20.30.40" not in out
+    assert "192.168.1.1" not in out
+
+
+def test_redact_local_keeps_pm25_text():
+    text = "pm25_mean model.pm25.x"
+    assert run_dbt.redact(text, []) == text
+
+
+def test_main_local_requires_database_url(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with pytest.raises(SystemExit, match="DATABASE_URL is empty"):
+        run_dbt.main(["--", "seed"])
+
+
+def test_main_supabase_requires_secret(monkeypatch):
+    monkeypatch.delenv("SUPABASE_DB_URL", raising=False)
+    with pytest.raises(SystemExit, match="SUPABASE_DB_URL is empty"):
+        run_dbt.main(["--target", "supabase", "--", "seed"])
+
+
+def test_main_failure_prints_type_only(monkeypatch, capsys):
+    monkeypatch.setenv("DATABASE_URL", LOCAL_DSN)
+
+    def boom(*args, **kwargs):
+        raise OSError("zz-fake.invalid")
+
+    monkeypatch.setattr(run_dbt.subprocess, "Popen", boom)
+    assert run_dbt.main(["--", "seed"]) == 2
+    out = capsys.readouterr().out
+    assert "failed: OSError" in out
+    assert "zz-fake.invalid" not in out

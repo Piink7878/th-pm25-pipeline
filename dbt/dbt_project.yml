@@ -1,0 +1,23 @@
+name: pm25
+version: "1.0.0"
+config-version: 2
+profile: pm25
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+log-path: "logs"
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  pm25:
+    staging:
+      +materialized: view
+      +schema: staging
+    clean:
+      +materialized: table
+      +schema: clean
+flags:
+  send_anonymous_usage_stats: false
