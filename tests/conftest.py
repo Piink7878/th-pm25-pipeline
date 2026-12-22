@@ -6,6 +6,21 @@ from src.db import connect
 from src.migrate import apply_migrations
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+LOCAL_ADDRS = {"127.0.0.1", "::1"}
+
+
+def _guard(host, hostaddr, port, dbname, in_ci) -> str | None:
+    """Return a refusal reason for a destructive test run, or None when it may proceed."""
+    if host not in LOCAL_HOSTS:
+        return "host is not local"
+    if hostaddr and hostaddr not in LOCAL_ADDRS:
+        return "hostaddr is not local"
+    # 5432 is another project's database on this machine; CI's service container uses it
+    if str(port) == "5432" and not in_ci:
+        return "port 5432 is another project's database"
+    if dbname != "pm25":
+        return "database is not pm25"
+    return None
 
 
 @pytest.fixture
@@ -18,8 +33,15 @@ def migrated_db():
     try:
         # refuse before any drop: never run destructive fixtures against a remote or other database
         db_name = conn.execute("select current_database()").fetchone()[0]
-        if conn.info.host not in LOCAL_HOSTS or db_name != "pm25":
-            pytest.fail("migrated_db refuses non-local or non-pm25 databases")
+        reason = _guard(
+            conn.info.host,
+            conn.info.hostaddr,
+            conn.info.port,
+            db_name,
+            os.environ.get("GITHUB_ACTIONS") == "true",
+        )
+        if reason:
+            pytest.fail(f"migrated_db refused: {reason}")
         with conn.transaction():
             conn.execute("drop schema if exists raw, ref, ops cascade")
         apply_migrations(conn)

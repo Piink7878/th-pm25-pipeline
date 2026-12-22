@@ -41,9 +41,6 @@ def test_add_target_argument_defaults_to_local():
 
 
 @pytest.mark.integration
-def test_connect_target_local_is_autocommit(monkeypatch):
-    import os
-
-    monkeypatch.setenv("DATABASE_URL", os.environ["DATABASE_URL"])
+def test_connect_target_local_is_autocommit():
     with connect_target("local") as conn:
         assert conn.autocommit is True

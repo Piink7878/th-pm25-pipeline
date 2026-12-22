@@ -40,9 +40,24 @@ def test_raw_primary_key_rejects_duplicate_station_hour(migrated_db):
             migrated_db.execute(insert)
 
 
+@pytest.mark.integration
+def test_apply_first_run_returns_001_and_releases_lock(migrated_db):
+    with migrated_db.transaction():
+        migrated_db.execute("drop schema if exists raw, ref, ops cascade")
+    assert apply_migrations(migrated_db) == ["001_init.sql"]
+    held = migrated_db.execute(
+        "select count(*) from pg_locks where locktype = 'advisory' and objid = 4242"
+    ).fetchone()[0]
+    assert held == 0
+
+
 def test_migrate_cli_failure_prints_type_only(monkeypatch, capsys):
-    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@zz-fake.invalid:5432/db?connect_timeout=2")
+    # 127.0.0.1 on an unused port fails fast (no DNS); the user and db names must not leak
+    monkeypatch.setenv(
+        "DATABASE_URL", "postgresql://fakeuser:pw@127.0.0.1:1/fakedb?connect_timeout=2"
+    )
     assert main(["--target", "local"]) == 1
     out = capsys.readouterr()
     assert "failed:" in out.out
-    assert "zz-fake.invalid" not in out.out + out.err
+    assert "fakeuser" not in out.out + out.err
+    assert "fakedb" not in out.out + out.err

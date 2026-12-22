@@ -43,6 +43,11 @@ create table if not exists ref.station (
     last_seen_at timestamptz not null
 );
 
+create table if not exists ops.schema_version (
+    filename text primary key,
+    applied_at timestamptz not null default now()
+);
+
 create table if not exists ops.poll_log (
     poll_id bigserial primary key,
     started_at timestamptz not null default now(),
