@@ -86,13 +86,15 @@ Verify return code: 0 (ok)
 
 Verification stays on everywhere. `verify=False` was not used. The bundle is a stopgap: the real fix is for the server to send its chain. Refresh the pinned certificates when Let's Encrypt rotates. The bundle also includes the cross-signed roots (Root YR, Root YE, ISRG Root X2) because they are needed to build the chain.
 
-## GitHub runner results (gate a, run 1 of 3)
+## GitHub runner results (gate a)
 
-Runner: GitHub-hosted Ubuntu, Azure westus/westus3 (outside Thailand). Triggered 2026-12-21 21:14 UTC (04:14 Asia/Bangkok) from commit ee35754.
+Runner: GitHub-hosted Ubuntu, Azure westus/westus3 (outside Thailand). Run 1 was triggered 2026-12-21 21:14 UTC (04:14 Asia/Bangkok) from commit ee35754. The workflow no longer has an input: the pinned bundle is always added.
 
-| Run | `use_intermediates` | Result | Evidence |
+| Run | Pinned bundle | Result | Evidence |
 |---|---|---|---|
-| [50900692236](https://github.com/Piink7878/th-pm25-pipeline/actions/runs/50900692236) | false | FAIL, clean line `probe failed: request failed: SSLError` (no host, no traceback) | confirms the default trust store rejects the incomplete chain |
-| [50900700752](https://github.com/Piink7878/th-pm25-pipeline/actions/runs/50900700752) | true | OK: 182 stations, 179 with PM2.5, `has_station_id` true, `has_timestamp` true, `province_mapped` 182 | feed reachable from a non-Thai runner with the pinned intermediates |
+| [50900692236](https://github.com/Piink7878/th-pm25-pipeline/actions/runs/50900692236) | not used (before the input was removed) | FAIL, clean line `probe failed: request failed: SSLError` (no host, no traceback) | confirms the default trust store rejects the incomplete chain |
+| [50900700752](https://github.com/Piink7878/th-pm25-pipeline/actions/runs/50900700752) | used | OK: 182 stations, 179 with PM2.5, `has_station_id` true, `has_timestamp` true, `province_mapped` 182 | feed reachable from a non-Thai runner with the pinned intermediates |
+| [51117306983](https://github.com/Piink7878/th-pm25-pipeline/actions/runs/51117306983) | used | OK: 181 stations, latency 2.0 s | 00:02 Asia/Bangkok (night) |
+| [51122010513](https://github.com/Piink7878/th-pm25-pipeline/actions/runs/51122010513) | used | OK: 181 stations, latency 1.67 s | 00:22 Asia/Bangkok (night), 20 min after run 2 |
 
-Open for gate (a): runs 2 and 3 at other hours; terms of use still not located; pinned bundle must be refreshed before the leaf certificate expires on 2026-12-29.
+Open for gate (a): a Bangkok-daytime run (runs 2 and 3 are both at night), and the terms of use (not located). The pinned bundle must be refreshed before the server's leaf certificate expires on 2026-12-29 07:32 UTC.

@@ -2,11 +2,6 @@ name: probe-air4thai
 
 on:
   workflow_dispatch:
-    inputs:
-      use_intermediates:
-        description: "Trust the pinned Let's Encrypt intermediates (the server omits them)"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -26,9 +21,8 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Build CA bundle with pinned intermediates
-        if: ${{ inputs.use_intermediates }}
         run: |
-          # shortcut: pinned intermediates, refresh when Let's Encrypt rotates; real fix is the server sending its chain
+          # shortcut: the server omits its intermediate; pinned bundle adds it (verification stays on). Refresh before 2027-03-12; real fix is the server sending its chain
           cat "$(python -c 'import certifi;print(certifi.where())')" certs/le-intermediates.pem > "$RUNNER_TEMP/bundle.pem"
           echo "REQUESTS_CA_BUNDLE=$RUNNER_TEMP/bundle.pem" >> "$GITHUB_ENV"
 
