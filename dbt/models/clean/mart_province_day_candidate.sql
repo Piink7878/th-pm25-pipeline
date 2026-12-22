@@ -91,7 +91,7 @@ select
     pm25_mean,
     stations_used,
     null::int,
-    'archive'::text,
+    (case when stations_used = 0 then 'missing' else 'archive' end)::text,
     date_bkk < {{ bkk_today() }},
     now()
 from archive_days

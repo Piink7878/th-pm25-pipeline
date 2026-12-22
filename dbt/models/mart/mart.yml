@@ -23,6 +23,8 @@ models:
 
 unit_tests:
   - name: unit_status_boundaries
+    # 11 -> missing passes through the stations_used = 0 branch (no station-day row exists);
+    # the >= 12 checks for the value are defensive and only reachable with data this mart cannot produce.
     description: hours_behind 11 -> missing (null value); 12 and 21 -> partial; 22 and 24 -> complete.
     model: mart_province_day_candidate
     overrides:
@@ -281,3 +283,89 @@ unit_tests:
     expect:
       rows:
         - {province: 'Prov X', date_bkk: '2026-12-22', source: 'live', pm25_mean: null, stations_used: 0, hours_behind: 24, status: 'missing'}
+
+  - name: unit_archive_all_invalid_is_missing_valid_is_archive
+    description: An archive province-day with no valid value is missing with a null value; with a valid value it is archive.
+    model: mart_province_day_candidate
+    overrides:
+      macros:
+        bkk_today: "'2026-12-22'::date"
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'I1', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '10', ingested_at: '2026-12-22 06:00:00+00', n_versions: 1}
+      - input: ref('mart_station_day')
+        rows: []
+      - input: ref('clean_station_hour')
+        rows: []
+      - input: ref('clean_station_day_archive')
+        rows:
+          - {station_id: 'I1', date_bkk: '2026-12-22', pm25: -5, flag_out_of_range: true, flag_negative_or_null: true, is_valid: false}
+          - {station_id: 'V1', date_bkk: '2026-12-22', pm25: 30, flag_out_of_range: false, flag_negative_or_null: false, is_valid: true}
+      - input: ref('dim_station')
+        rows:
+          - {station_id: 'I1', province: 'Prov I', station_type: 'FIXED', is_mobile: false}
+          - {station_id: 'V1', province: 'Prov V', station_type: 'FIXED', is_mobile: false}
+    expect:
+      rows:
+        - {province: 'Prov I', date_bkk: '2026-12-22', source: 'archive', pm25_mean: null, stations_used: 0, hours_behind: null, status: 'missing'}
+        - {province: 'Prov V', date_bkk: '2026-12-22', source: 'archive', pm25_mean: '30.0000000000000000', stations_used: 1, hours_behind: null, status: 'archive'}
+
+  - name: unit_first_day_from_ingested_at_not_date_bkk
+    description: A stale hour (date 2026-12-01) collected on 2026-12-21 17:30 UTC (BKK 12-22) starts the spine on 2026-12-22 only.
+    model: mart_province_day_candidate
+    overrides:
+      macros:
+        bkk_today: "'2026-12-22'::date"
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'F1', hour_utc: '2026-12-01 05:00:00+00', date_bkk: '2026-12-01', pm25_raw: '10', ingested_at: '2026-12-21 17:30:00+00', n_versions: 1}
+      - input: ref('mart_station_day')
+        rows: []
+      - input: ref('clean_station_hour')
+        rows: []
+      - input: ref('clean_station_day_archive')
+        rows: []
+      - input: ref('dim_station')
+        rows:
+          - {station_id: 'F1', province: 'Prov F', station_type: 'FIXED', is_mobile: false}
+    expect:
+      rows:
+        - {province: 'Prov F', date_bkk: '2026-12-22', source: 'live', pm25_mean: null, stations_used: 0, hours_behind: 0, status: 'missing'}
+
+  - name: unit_invalid_hours_do_not_count_toward_hours_behind
+    description: A has 11 valid hours (0-10) and 3 invalid hours (13-15); B has 13 valid hours (0-12). Distinct valid hours = 13, so partial; only B reaches 12 valid hours.
+    model: mart_province_day_candidate
+    overrides:
+      macros:
+        bkk_today: "'2026-12-22'::date"
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'A', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '20', ingested_at: '2026-12-22 06:00:00+00', n_versions: 1}
+      - input: ref('mart_station_day')
+        rows:
+          - {station_id: 'B', date_bkk: '2026-12-22', valid_hours: 13, pm25_mean: 40}
+      - input: ref('clean_station_hour')
+        format: sql
+        rows: |
+          select v.station_id,
+                 v.first_hour + g.h * interval '1 hour' as hour_utc,
+                 ((v.first_hour + g.h * interval '1 hour') at time zone 'Asia/Bangkok')::date as date_bkk,
+                 v.pm25, v.is_valid
+          from (values
+              ('A', timestamptz '2026-12-21 17:00:00+00', 11, 20.0, true),
+              ('A', timestamptz '2026-12-22 06:00:00+00', 3, 99.0, false),
+              ('B', timestamptz '2026-12-21 17:00:00+00', 13, 40.0, true)
+          ) as v(station_id, first_hour, n_hours, pm25, is_valid)
+          cross join lateral generate_series(0, v.n_hours - 1) as g(h)
+      - input: ref('clean_station_day_archive')
+        rows: []
+      - input: ref('dim_station')
+        rows:
+          - {station_id: 'A', province: 'Prov H', station_type: 'FIXED', is_mobile: false}
+          - {station_id: 'B', province: 'Prov H', station_type: 'FIXED', is_mobile: false}
+    expect:
+      rows:
+        - {province: 'Prov H', date_bkk: '2026-12-22', source: 'live', pm25_mean: '40.0000000000000000', stations_used: 1, hours_behind: 13, status: 'partial'}

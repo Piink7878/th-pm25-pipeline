@@ -45,6 +45,9 @@ def redact(text: str, secrets: list[str]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # dbt prints Unicode (arrows, Thai names); a cp874 console would crash on it
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     argv = list(sys.argv[1:] if argv is None else argv)
     dbt_args = []
     if "--" in argv:
@@ -79,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
         ]
         proc = subprocess.Popen(
             cmd,
-            env={**os.environ, **env},
+            env={**os.environ, **env, "PYTHONIOENCODING": "utf-8"},
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,

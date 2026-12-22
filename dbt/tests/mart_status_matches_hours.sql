@@ -1,17 +1,20 @@
 {{ config(severity='error') }}
 
--- live rows whose status, value or station count disagree with hours_behind and stations_used
-select province, date_bkk, status, hours_behind, stations_used, pm25_mean
+-- rows whose status, value or station count disagree with the trust rules (live and archive)
+select province, date_bkk, source, status, hours_behind, stations_used, pm25_mean
 from {{ ref('mart_province_day_candidate') }}
-where source = 'live'
-  and (
-    status is distinct from (
+where
+    -- live: status follows hours_behind and stations_used
+    (source = 'live' and status is distinct from (
         case
             when stations_used = 0 then 'missing'
             when hours_behind >= 22 then 'complete'
             when hours_behind >= 12 then 'partial'
             else 'missing'
         end
-    )
-    or (status = 'missing') <> (pm25_mean is null)
-  )
+    ))
+    -- archive: 'archive' only with valid values, 'missing' without
+    or (source = 'archive' and status not in ('archive', 'missing'))
+    or (source = 'live' and status = 'archive')
+    -- any row: a null value is exactly the missing status
+    or ((status = 'missing') <> (pm25_mean is null))

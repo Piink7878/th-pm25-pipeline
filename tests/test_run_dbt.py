@@ -104,3 +104,17 @@ def test_main_supabase_output_masks_host_user_and_password(monkeypatch, capsys):
     for secret in ("zz-fake.invalid", "postgres.zzref", "zzpw"):
         assert secret not in out
     assert "***" in out
+
+
+def test_child_env_forces_utf8_and_unicode_output_passes_through(monkeypatch, capsys):
+    monkeypatch.setenv("DATABASE_URL", LOCAL_DSN)
+    seen = {}
+
+    def fake_popen(cmd, **kwargs):
+        seen.update(kwargs["env"])
+        return FakeProc(["\u0e2d\u0e48\u0e32\u0e19 \u2192 ok\n"])
+
+    monkeypatch.setattr(run_dbt.subprocess, "Popen", fake_popen)
+    assert run_dbt.main(["--", "seed"]) == 0
+    assert seen["PYTHONIOENCODING"] == "utf-8"
+    assert "\u0e2d\u0e48\u0e32\u0e19 \u2192 ok" in capsys.readouterr().out
