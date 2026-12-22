@@ -88,6 +88,10 @@ Extra arithmetic from the measured numbers (no new measurement):
 - Measured only on local Postgres 16. Supabase runs the same engine, but its on-disk overhead and free-tier accounting were not checked.
 - Only the live feed is measured hourly. The archive is daily and has no hourly rows.
 
+## Chosen design (gate d)
+
+This is a design change (trimmed payload, 60-day raw retention, narrow clean layer), not a shorter window. The chosen design is six months of live hourly data. Figures from the run below, on the local 8.1 MB baseline: 177.9 MB (35.6%) PASS. Supabase's measured empty-database baseline is 11.1 MB (+3.0 MB), which gives about 181 MB (36.2%). Twelve months needs 30-day raw retention: 227.2 MB (45.4%) locally, about 230 MB (46%) with the Supabase baseline. Part 2 must re-scope G2 because a raw day older than 60 days cannot be rebuilt from raw (see `docs/decisions.md`).
+
 ## Design options that fit
 
 Follow-up run, same method (local Postgres 16 on port 5433, scratch schema `scratch_storage` created and dropped). The live feed is latest-only, so hourly live data starts from collection (not backfilled). Horizons are therefore 3, 6 and 12 months: 2,190, 4,380 and 8,760 hours per station. The original FAIL result above is unchanged.
