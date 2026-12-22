@@ -1,13 +1,15 @@
 import contextlib
 import json
 from pathlib import Path
+from unittest import mock
 
+import psycopg
 import pytest
 import requests
 
 from src.ingest.air4thai_parse import parse_payload
 from src.ingest.live import main, run_once
-from src.probe.air4thai import ProbeError
+from src.probe.air4thai import ProbeError, fetch_live
 
 FIXTURE = Path(__file__).parent / "fixtures" / "air4thai_sample.json"
 
@@ -107,6 +109,18 @@ def test_failed_fetch_logs_failed_row_and_inserts_nothing(migrated_db):
 
 
 @pytest.mark.integration
+def test_request_error_logged_as_probe_error_with_cause_type_only(migrated_db):
+    err = requests.exceptions.SSLError("host=zz-fake.invalid certificate verify failed")
+    with mock.patch("src.probe.air4thai.requests.get", side_effect=err):
+        with pytest.raises(ProbeError):
+            run_once(migrated_db, lambda: fetch_live("https://example.invalid/feed"))
+    error_type = migrated_db.execute("select error_type from ops.poll_log").fetchone()[0]
+    assert error_type == "ProbeError:SSLError"
+    logged = migrated_db.execute("select row_to_json(p)::text from ops.poll_log p").fetchone()[0]
+    assert "zz-fake" not in logged
+
+
+@pytest.mark.integration
 def test_rejected_rows_counted_by_reason_and_poll_ok(migrated_db):
     payload = load()
     payload["stations"][1]["AQILast"]["time"] = "24:00"
@@ -162,16 +176,13 @@ def test_main_failure_prints_type_only(monkeypatch, capsys, migrated_db):
 
 
 class _FailingBookkeepingConn:
-    """Fake connection: the failed-status write raises, so only the original error can surface."""
-
-    def __init__(self):
-        self.rolled_back = False
+    """Fake connection: the failed-status write and rollback both raise, so only the original error can surface."""
 
     def transaction(self):
         return contextlib.nullcontext()
 
     def rollback(self):
-        self.rolled_back = True
+        raise psycopg.OperationalError("connection is closed")
 
     def execute(self, sql, params=None):
         if "status = 'failed'" in sql:
@@ -192,7 +203,12 @@ def test_bookkeeping_failure_does_not_mask_original_error():
 
     with pytest.raises(ValueError, match="original fetch error"):
         run_once(conn, broken_fetch)
-    assert conn.rolled_back
+
+
+def test_missing_pem_ends_with_failed_type_and_exit_1(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr("src.tls.PINNED_CERTS", tmp_path / "missing.pem")
+    assert main(["--target", "local"]) == 1
+    assert capsys.readouterr().out.strip() == "failed: FileNotFoundError"
 
 
 @pytest.mark.integration

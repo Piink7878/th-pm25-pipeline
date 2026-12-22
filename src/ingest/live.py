@@ -8,7 +8,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from src.ingest.air4thai_parse import ParsedPoll, parse_payload
-from src.probe.air4thai import AIR4THAI_URL, fetch_live
+from src.probe.air4thai import AIR4THAI_URL, ProbeError, fetch_live
 from src.target import add_target_argument, connect_target
 from src.tls import ca_bundle
 
@@ -87,6 +87,14 @@ def _store(conn: psycopg.Connection, poll_id: int, parsed: ParsedPoll) -> dict:
     }
 
 
+def _error_type(exc: BaseException) -> str:
+    # fixed type names only: exception messages can carry the host or DSN
+    cause = exc.__cause__ or exc.__context__
+    if isinstance(exc, ProbeError) and cause is not None:
+        return f"ProbeError:{type(cause).__name__}"
+    return type(exc).__name__
+
+
 def run_once(
     conn: psycopg.Connection,
     fetch: Callable[[], dict],
@@ -120,13 +128,12 @@ def run_once(
                 ),
             )
     except Exception as exc:
-        conn.rollback()
         try:
             with conn.transaction():
                 conn.execute(
                     "update ops.poll_log set status = 'failed', error_type = %s, "
                     "finished_at = now() where poll_id = %s",
-                    (type(exc).__name__, poll_id),
+                    (_error_type(exc), poll_id),
                 )
         except Exception:
             pass  # a bookkeeping failure must not replace the original error
@@ -148,8 +155,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m src.ingest.live")
     add_target_argument(parser)
     args = parser.parse_args(argv)
-    bundle = ca_bundle()
+    bundle = None
     try:
+        bundle = ca_bundle()
         with connect_target(args.target) as conn:
             result = run_once(
                 conn,
@@ -161,7 +169,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"failed: {type(exc).__name__}")
         return 1
     finally:
-        os.remove(bundle)
+        if bundle:
+            os.remove(bundle)
     print(
         f"ok: stations={result.stations_in_payload} inserted={result.rows_inserted} "
         f"existing={result.rows_existing} conflicting={result.rows_conflicting} "
