@@ -6,7 +6,7 @@ status: work in progress
 
 ## Data collection
 
-The Air4Thai live feed is latest-only: it shows the current readings and no history. The pipeline polls it every 30 minutes, so hours missed while polling is down are unrecoverable. GitHub scheduled workflows can be delayed, and they pause after 60 days of repo inactivity.
+The Air4Thai live feed is latest-only: it shows the current readings and no history. The pipeline polls it every 30 minutes, so hours missed while polling is down are unrecoverable. GitHub scheduled workflows can be delayed. They are disabled after 60 days without repo activity and must be re-enabled manually.
 
 ## Run locally
 
