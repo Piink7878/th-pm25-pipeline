@@ -30,3 +30,46 @@ Thresholds were fixed before measuring. Status as of 2026-12-23. `OPEN` and `DES
 1. Supabase: DONE. `select 1` works locally and from a GitHub runner via the Session pooler (IPv4): [run 51132029444](https://github.com/Piink7878/th-pm25-pipeline/actions/runs/51132029444); the log shows no host or URL. Empty-database size on Supabase is 11.1 MB (local baseline was ~8.1 MB), so the storage figures shift up by about 3 MB: verdicts unchanged.
 2. Gate (a): one Bangkok-daytime runner run, and the Air4Thai terms of use.
 3. Pinned bundle: the bundle has no leaf certificate; it adds the intermediates the server omits. Renewal under the current Let's Encrypt intermediates already works. The real risk is the server's leaf certificate, which expires 2026-12-29 07:32 UTC and is apparently not auto-renewed. If it lapses, every verifying client fails. Part 2 needs a clean failure, an alert, and a recorded user decision. Never use `verify=False`. Refresh the bundle before 2027-03-12, when the pinned intermediates expire.
+
+# Part 2: results and decisions
+
+Evidence and queries: `docs/findings/ingest.md`. Aggregates only; run IDs are GitHub Actions run numbers.
+
+## Part 2 results
+- Live: 2 manual runs (51154244678: 181 inserted; 51170010395: 160 inserted, 21 existing, 0 conflicting, 0 rejected). Supabase holds 341 station-hours for 181 stations. Scheduled runs: not yet observed (PENDING). The exit check's 4 scheduled polls is not met.
+- Archive: 49,692 station-days (2566.csv 15,272; 2567.csv 34,420). A re-run reports `unchanged` for every row. The archive runs have no Actions run ID.
+- Database: 17,159,859 B = 3.43% of the 0.5 GB cap (query in `docs/findings/ingest.md`).
+- Payload: 107.5 B JSON average. `pm25` is a string at `payload->>'pm25'`.
+
+## Revision-table deviation from spec section 8
+Spec section 8 says duplicates are "resolved by latest `ingested_at`". The build keeps the first payload per (station_id, hour_utc) (`ON CONFLICT DO NOTHING`). A later, different payload goes to `raw.air4thai_revision` (keyed on payload) and is counted in `rows_conflicting`. Part 3 decides which version wins (latest `ingested_at` in clean). This is the only revision signal a latest-only feed gives G4. Revision counts come from `raw.air4thai_revision` (0 rows so far), not from summing `rows_conflicting`. Approved in `docs/superpowers/plans/2026-12-23-part2-ingest-raw-backfill.md`.
+
+## Archive window and gaps
+- Loaded: 2023-01-01 to 2023-06-30 (file 2566, 87 stations) and 2024-01-01 to 2024-12-31 (file 2567, 96 stations).
+- Not loaded: 2023-07-01 to 2023-12-31. The 2566 upstream file itself stops at 2023-06-30. Upstream resources are listed for 2554-2567 only (`docs/decisions.md`, Part 1), so no 2025 file was available to load.
+- The real gap from the archive end to the live start is 2025-01-01 to 2026-12-21, covering all of 2025 and most of 2026. The "2 years" exit item is therefore not fully met.
+- The archive is daily only. It is not hourly data.
+
+## Archive units unverified
+The archive values are numeric and in range (no out-of-range cells in the loader's checks, `task-6-report.md`). The unit (assumed ug/m3) is not confirmed against the source.
+
+## Terms of use still unknown (blocks Part 5)
+No Air4Thai terms of use were found. This blocks public serving (Part 5), not collection.
+
+## G2 re-scope
+G2 (idempotent loads) holds for raw within the 60-day raw window. A day or month older than that is rebuilt from the clean layer, not from raw. Raw is retained 60 days; the retention job is built in Part 4.
+
+## TLS
+`sslmode=require` is accepted for Supabase: `src/db.py` sets it for remote hosts without an explicit sslmode. `verify-full` is planned for Part 4.
+
+## Hourly vs 24-hour rolling (answer)
+Inconclusive. Exactly 1 hour apart: 39 pairs, 3 identical (7.7%), median absolute change 0.5, correlation 0.996. Any gap: 157 pairs, 8 identical, median absolute change 0.5, correlation 0.993. Recheck after 24 hours of data. The Part 3 stuck rule and station-day means assume hourly readings until then. The web label check was not done.
+
+## Certificate expiry (PENDING)
+The Air4Thai leaf certificate expires 2026-12-29 07:32 UTC. The outcome is not recorded yet. The user-approved rule applies if it lapses: polls fail cleanly, the gap is reported, verification is never disabled, and the bundle is refreshed if the chain changes. About 48 failure emails per day are expected.
+
+## Open items for Part 3
+- Flags for `"-1"` (6 of 341 so far), empty and non-numeric strings (none seen yet).
+- Archive status value `archive`.
+- Province canonicalisation seed.
+- MOBILE stations via `ref.station.station_type`.
