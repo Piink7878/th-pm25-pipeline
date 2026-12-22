@@ -1,10 +1,11 @@
 # Live ingest findings
 
-Measured 2026-12-22 21:10 UTC (live) and 2026-12-23 (archive). Aggregates only. The SQL is in "Queries" below; the database summary is `python scripts/db_summary.py --target supabase`.
+Measured up to 2026-12-22 21:22 UTC (live). Archive loads ran against Supabase at about 2026-12-22 20:00 UTC (controller). All timestamps are UTC; archive year ranges are Bangkok calendar days (`date_bkk`). Aggregates only. The SQL is in "Queries" below; the database summary is `python scripts/db_summary.py --target supabase`.
 
 ## Collection start
 
-- Collection start (first scheduled run that wrote to Supabase): PENDING. No scheduled run observed as of 2026-12-22 21:10 UTC: `gh run list --workflow ingest-live.yml` returned only the two manual runs below (both `workflow_dispatch`). The cron (`7,37 * * * *`) was due at 20:37 and 21:07 UTC.
+- Collection start: run 51154244678, started 2026-12-22 19:52:42 UTC (poll_id 1, manual `workflow_dispatch`).
+- First scheduled run: PENDING. No scheduled run observed as of 2026-12-22 21:22 UTC: `gh run list --workflow ingest-live.yml` returned only the two manual runs below (both `workflow_dispatch`). The cron (`7,37 * * * *`) was due at 20:37 and 21:07 UTC and had not fired by 21:22 UTC.
 - Observed cron delay (scheduled time vs `started_at`): PENDING (no scheduled run yet).
 
 ## Runs
@@ -18,12 +19,12 @@ Live polls (`ops.poll_log` on Supabase, one row per Actions run):
 
 Scheduled runs: not yet observed. PENDING: the first scheduled run, its delay, and at least 4 scheduled polls (the Part 2 exit check asks for 4; not met).
 
-Archive loads (run against Supabase outside Actions; no Actions run ID recorded; numbers from `.superpowers/sdd/2026-12-23-part2-ingest-raw-backfill/task-6-report.md`, and the Supabase runs were the controller's step 6):
+Archive loads: Supabase only, run outside Actions (no Actions run ID). Controller run at about 2026-12-22 20:00 UTC with `python scripts/backfill_archive.py --years 2566 2567 --target supabase`. Run 2 was immediately after run 1. No local archive counts are kept in this doc.
 
-| file | CE year | covers | run 1 | run 2 (re-run) |
+| file | CE year | covers | run 1 (Supabase) | run 2 (Supabase, re-run) |
 |---|---|---|---|---|
-| 2566.csv | 2023 | 2023-01-01 to 2023-06-30 | inserted=15272 | inserted=0 updated=0 unchanged=15272 |
-| 2567.csv | 2024 | 2024-01-01 to 2024-12-31 | inserted=34420 | inserted=0 updated=0 unchanged=34420 |
+| 2566.csv | 2023 | 2023-01-01 to 2023-06-30 | days=15272 stations=87 inserted=15272 updated=0 unchanged=0 | inserted=0 updated=0 unchanged=15272 |
+| 2567.csv | 2024 | 2024-01-01 to 2024-12-31 | days=34420 stations=96 inserted=34420 updated=0 unchanged=0 | inserted=0 updated=0 unchanged=34420 |
 
 ## Step 1 measurements
 
@@ -46,9 +47,9 @@ Mismatch check against the 282.8 B estimate in `docs/findings/storage.md` (thres
 - Live raw table: not comparable yet. 341 rows fill 8 heap pages (65536 B heap), so page granularity dominates. Recheck when the table has tens of thousands of rows. Payload JSON 107.5 B is 15% below the 126.8 B estimate (inside 25%).
 - Archive table: 112.6 B per row vs 77.2 B for the `arch_sd` estimate: +46%, over the 25% threshold. Explained by shape, not by storage: the loaded table has three columns the estimate did not include. Average stored sizes (query Q6): `source` 18 B, `source_file` 9 B, `loaded_at` 8 B, about 35 B together, which matches the 35.4 B gap. The storage model is not wrong for the shape it measured.
 
-Payload shape (query Q3): every live row has the same six keys (`station_id`, `time`, `aqi`, `pm25`, `date`, `color_id`). `pm25` is a string at `payload->>'pm25'`. No row has an `AQILast` key, so the path `payload->'AQILast'->'PM25'->>'value'` in the Part 2 brief does not exist in stored rows. Part 3 must read `payload->>'pm25'`.
+Payload shape (query Q3): every live row has the same six keys (`station_id`, `time`, `aqi`, `pm25`, `date`, `color_id`). The plan's feed field `AQILast.PM25.value` is stored as payload key `pm25`, read as `payload->>'pm25'`. The plan is correct; only the stored key differs. Part 3 must read `payload->>'pm25'`.
 
-Sentinels so far (query Q3, 341 rows): `pm25` is `-1` in 6 rows and numeric in 335 rows. No null, empty or non-numeric strings yet. `aqi` is `-1` in 6 rows. Numeric readings (excluding -1): min 8.8, median 24.0, mean 24.38, max 58.9.
+Sentinels so far (query Q3, 341 rows): `pm25` is `-1` in 6 rows and numeric in 335 rows. No null, empty or non-numeric strings yet. `aqi` is `-1` in 6 rows. Numeric readings (excluding -1): min 8.8, median 24.0, mean 24.38, max 58.9. The parser stores a missing `pm25`, `aqi` or `color_id` as JSON null; none seen so far. `->>` returns SQL NULL for JSON null, so Part 3 flags these rows `negative_or_null`, together with `-1`.
 
 Hour semantics: 11 distinct `hour_utc` values across 341 rows, and the oldest is 2026-11-11. The feed's per-station timestamp can be days old, so `hour_utc` is the station's reported hour, not the poll time.
 
@@ -63,10 +64,13 @@ Method: for each station, consecutive valid readings (numeric, not `-1`) ordered
 
 Answer: **inconclusive, recheck after 24 hours of data.** The sample is 181 stations over 2 polls, with only 39 one-hour pairs. A 24-hour rolling mean also changes slowly from hour to hour, so these numbers do not separate the two cases. Part 3's stuck rule and station-day means assume hourly readings; that assumption is unverified until the recheck. The web label check was NOT done.
 
+Gate for Part 3: the stuck rule and station-day means must not be treated as validated until this is resolved. Recheck after at least 24 hours of collection, for stations with consecutive hours: (a) compare the share of consecutive-hour pairs with identical values and the hour-to-hour variance with the same measures on the archive daily means; (b) check the Air4Thai site page or label for the field, to see whether `pm25` is hourly or 24-hour rolling. Keep the answer 'inconclusive' until both are done.
+
 ## Step 2 exit check: re-run changes nothing
 
-- Stub tests (md5 over the table before and after): `tests/test_ingest_live.py::test_second_identical_run_inserts_nothing` and `tests/test_archive_load.py` (lines 30-33). Evidence: `task-3-report.md` (full suite with integration on local port 5433: 71 passed) and `task-6-report.md` (99 passed, local port 5433). Not re-run in this step: this session ran only the default `pytest -q` (92 passed, 24 integration tests deselected).
-- Supabase archive re-run: `unchanged` 15272 (2566) and 34420 (2567), table above. Query Q5: 49692 rows, 0 duplicate `(station_id, date_bkk)`.
+- Local (port 5433): stub tests (md5 over the table before and after) are `tests/test_ingest_live.py::test_second_identical_run_inserts_nothing` and `tests/test_archive_load.py` (lines 30-33).
+- Test note (final review run at 27ba7b2, local port 5433): 116 integration + 92 unit passed. The 116 is the full suite, which includes the 24 integration tests; the unit-only run is the 92.
+- Supabase: archive run 2 (re-run) reports `unchanged` 15272 (2566) and 34420 (2567), table above. Query Q5: 49692 rows, 0 duplicate `(station_id, date_bkk)`.
 - Live back-to-back polls: run 51154244678 inserted 181 (all at 19:00 UTC except 21 older hours); run 51170010395 inserted 160, existing 21, conflicting 0. Query Q6 shows the 160 inserted rows are all newer than the same station's poll-1 hour (0 of 160 joined stations went backwards), and they sit at 20:00 (39) and 21:00 (121). The 21 existing are the 21 stations whose poll-1 hour was older than 19:00 (11 at 16:00, 4 at 10:00, 6 singles). This matches the counts; it is inferred, because existing rows are not logged per row.
 - The 21 existing are 12% of the stations, not a high share. The brief's "rows_existing high" expectation applies to 30-minute back-to-back polls, which need the scheduled runs (PENDING). The two manual runs were 75 minutes apart, so most stations had advanced.
 - Verdict: the archive path shows the re-run change-nothing result on Supabase. The live path shows it only through the stub test and one re-poll with 21 existing and 0 conflicting. The scheduled runs (PENDING above) are still needed for the live exit check.
@@ -150,4 +154,5 @@ Results of Q6: 0 of 160 joined stations have a poll-2 hour at or before the poll
 - Identity: `stations_in_payload = inserted + existing + conflicting + rejected + duplicates` (`rows_*` columns; `duplicates` is the in-payload repeat count, not logged).
 - The feed is latest-only, so a missed run is unrecoverable.
 - GitHub scheduled workflows can be delayed. They are disabled after 60 days without repo activity and must be re-enabled manually.
-- Air4Thai server certificate leaf expires 2026-12-29 07:32 UTC. Polls are expected to fail cleanly (not yet observed) while it is invalid; verification is never disabled. The pinned intermediates bundle needs refreshing before 2027-03-12. User-approved rule: polls fail cleanly, the gap is reported, verification is never disabled, and the bundle is refreshed if the chain changes. If the certificate lapses, about 48 failure emails per day are expected.
+- Air4Thai server certificate leaf expires 2026-12-29 07:32 UTC. Polls are expected to fail cleanly (not yet observed) while it is invalid; verification is never disabled. The pinned intermediates bundle needs refreshing before 2027-03-12. User-approved rule: check daily; if the certificate lapses, polls fail cleanly, the gap is reported, verification is never disabled, and the bundle is refreshed if the chain changes. If the certificate lapses, about 48 failure emails per day are expected.
+- `ops.poll_log.error_type` holds fixed type names only: the exception class, or `ProbeError:<CauseTypeName>` when a ProbeError has a cause (for example `ProbeError:SSLError`). Exception messages are never stored, because they can contain the host or DSN.

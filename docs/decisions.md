@@ -7,7 +7,7 @@
 
 # Part 1: go/no-go record
 
-Thresholds were fixed before measuring. Status as of 2026-12-23. `OPEN` and `DESIGN CHANGE` items are not closed yet.
+Thresholds were fixed before measuring. Status as of 2026-12-23 UTC. `OPEN` and `DESIGN CHANGE` items are not closed yet.
 
 | Gate | Result | Evidence |
 |---|---|---|
@@ -24,6 +24,7 @@ Thresholds were fixed before measuring. Status as of 2026-12-23. `OPEN` and `DES
 - **Province-mapping source:** live feed `areaEN` last segment, whitespace collapsed and case-folded (76 raw values, 75 case-folded). Stations with no match are excluded from the mart and counted in a reliability metric.
 - **Sentinels seen so far:** none in the two daily archive files sampled (numeric only). The hourly feed's sentinel set is still to be learned in Part 2.
 - **Terms of use:** Air4Thai terms not located: check with PCD before the README claims anything about reuse. data.go.th dataset licence label is "Open Data Common" (full text not retrieved). Unknown terms block public serving (Part 5), not collection (Part 2).
+- **Archive window (accepted):** 2023-01-01 to 2023-06-30 plus calendar 2024, about 1.5 years. The spec allows 1 to 2 years. CE 2022 (`2565`) is not loaded. It can be added later with `python scripts/backfill_archive.py --years 2565 2566 2567 --target supabase`; the load is idempotent.
 - **Sources dropped:** none yet.
 
 ## Open items before Part 1 closes
@@ -36,8 +37,9 @@ Thresholds were fixed before measuring. Status as of 2026-12-23. `OPEN` and `DES
 Evidence and queries: `docs/findings/ingest.md`. Aggregates only; run IDs are GitHub Actions run numbers.
 
 ## Part 2 results
+- Collection start: run 51154244678, 2026-12-22 19:52:42 UTC (poll_id 1).
 - Live: 2 manual runs (51154244678: 181 inserted; 51170010395: 160 inserted, 21 existing, 0 conflicting, 0 rejected). Supabase holds 341 station-hours for 181 stations. Scheduled runs: not yet observed (PENDING). The exit check's 4 scheduled polls is not met.
-- Archive: 49,692 station-days (2566.csv 15,272; 2567.csv 34,420). A re-run reports `unchanged` for every row. The archive runs have no Actions run ID.
+- Archive (Supabase): 49,692 station-days (2566.csv 15,272; 2567.csv 34,420). A re-run reports `unchanged` for every row. The archive runs have no Actions run ID.
 - Database: 17,159,859 B = 3.43% of the 0.5 GB cap (query in `docs/findings/ingest.md`).
 - Payload: 107.5 B JSON average. `pm25` is a string at `payload->>'pm25'`.
 
@@ -51,7 +53,7 @@ Spec section 8 says duplicates are "resolved by latest `ingested_at`". The build
 - The archive is daily only. It is not hourly data.
 
 ## Archive units unverified
-The archive values are numeric and in range (no out-of-range cells in the loader's checks, `task-6-report.md`). The unit (assumed ug/m3) is not confirmed against the source.
+The archive values are numeric and in range (the loader's checks on the local load found no out-of-range cells; the check output is not kept in the repo). The unit (assumed ug/m3) is not confirmed against the source.
 
 ## Terms of use still unknown (blocks Part 5)
 No Air4Thai terms of use were found. This blocks public serving (Part 5), not collection.
@@ -63,13 +65,13 @@ G2 (idempotent loads) holds for raw within the 60-day raw window. A day or month
 `sslmode=require` is accepted for Supabase: `src/db.py` sets it for remote hosts without an explicit sslmode. `verify-full` is planned for Part 4.
 
 ## Hourly vs 24-hour rolling (answer)
-Inconclusive. Exactly 1 hour apart: 39 pairs, 3 identical (7.7%), median absolute change 0.5, correlation 0.996. Any gap: 157 pairs, 8 identical, median absolute change 0.5, correlation 0.993. Recheck after 24 hours of data. The Part 3 stuck rule and station-day means assume hourly readings until then. The web label check was not done.
+Inconclusive. Exactly 1 hour apart: 39 pairs, 3 identical (7.7%), median absolute change 0.5, correlation 0.996. Any gap: 157 pairs, 8 identical, median absolute change 0.5, correlation 0.993. GATE for Part 3: the stuck rule and station-day means must not be treated as validated until this is resolved. Recheck after at least 24 hours of collection, for stations with consecutive hours: (a) compare the share of consecutive-hour pairs with identical values and the hour-to-hour variance with the same measures on the archive daily means; (b) check the Air4Thai site page or label for the field. Keep the answer 'inconclusive' until both are done.
 
 ## Certificate expiry (PENDING)
-The Air4Thai leaf certificate expires 2026-12-29 07:32 UTC. The outcome is not recorded yet. The user-approved rule applies if it lapses: polls fail cleanly, the gap is reported, verification is never disabled, and the bundle is refreshed if the chain changes. About 48 failure emails per day are expected.
+The Air4Thai leaf certificate expires 2026-12-29 07:32 UTC. The outcome is not recorded yet. The user-approved rule: check daily; if it lapses, polls fail cleanly, the gap is reported, verification is never disabled, and the bundle is refreshed if the chain changes. About 48 failure emails per day are expected.
 
 ## Open items for Part 3
-- Flags for `"-1"` (6 of 341 so far), empty and non-numeric strings (none seen yet).
+- Flags: `-1` (6 of 341 so far) and JSON null in `pm25`, `aqi` or `color_id` (SQL NULL via `->>`): flag both as `negative_or_null`. Empty and non-numeric strings: none seen yet.
 - Archive status value `archive`.
 - Province canonicalisation seed.
 - MOBILE stations via `ref.station.station_type`.
