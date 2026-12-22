@@ -101,7 +101,7 @@ $ .venv/Scripts/python.exe -I scripts/measure_storage.py --design
 
 Raw here uses a trimmed payload with random values per row (`station_id`, `ts`, `pm25` with `value`, `aqi`, `color_id`, `unit`). The feed has no unit field, so `unit` is a constant. The random values mean no compression effect; the payload is far below the 2 KB TOAST threshold anyway.
 
-The empty-database baseline is measured inside the run, as `pg_database_size` before the scratch schema is created. It is 8.09 MB in this run. An earlier check after the first run's drop gave 7.7 MB (7,695 kB). The difference is catalog bloat from the schema create/drop cycles. The 8.09 MB figure is used in the totals below.
+The empty-database baseline is measured inside the run, as `pg_database_size` before the scratch schema is created. It is 8.09 MB in this run. An earlier check after the first run's drop gave 7.7 MB (7,695 kB). The difference is catalog bloat from the schema create/drop cycles. The 8.09 MB figure is used in the totals below. A re-run of the same command measured 8.17 MB, so the baseline varies by about 0.1 MB between runs; the re-run totals differ by under 0.2 MB and the verdicts are unchanged.
 
 Output (aggregates only):
 
