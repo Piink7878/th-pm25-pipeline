@@ -1,0 +1,112 @@
+import json
+
+import pytest
+
+from scripts import record_dbt_run as rec
+
+
+def _results(*items):
+    return {"results": [{"unique_id": uid, "status": status} for uid, status in items]}
+
+
+def test_all_pass_is_ok():
+    summary = rec.summarize_run_results(_results(
+        ("model.pm25.clean_station_hour", "success"),
+        ("seed.pm25.province_alias", "success"),
+        ("test.pm25.gate_future_hours", "pass"),
+        ("unit_test.pm25.clean_station_hour.unit_x", "pass"),
+    ))
+    assert summary["status"] == "ok"
+    assert summary["models_built"] == 2
+    assert summary["tests_passed"] == 2
+    assert summary["tests_failed"] == 0
+    assert summary["failed_tests"] == []
+
+
+def test_failed_error_test_is_blocked_and_lists_failed_tests():
+    summary = rec.summarize_run_results(_results(
+        ("model.pm25.clean_station_hour", "success"),
+        ("test.pm25.gate_valid_share_recent_days", "fail"),
+        ("test.pm25.gate_future_hours", "pass"),
+    ))
+    assert summary["status"] == "blocked"
+    assert summary["tests_failed"] == 1
+    assert summary["failed_tests"] == ["test.pm25.gate_valid_share_recent_days"]
+
+
+def test_skipped_models_listed_and_counted():
+    summary = rec.summarize_run_results(_results(
+        ("model.pm25.clean_station_hour", "success"),
+        ("model.pm25.mart_province_day", "skipped"),
+        ("model.pm25.mart_station_day", "skipped"),
+    ))
+    assert summary["models_skipped"] == 2
+    assert summary["skipped_models"] == ["model.pm25.mart_province_day", "model.pm25.mart_station_day"]
+    assert summary["status"] == "blocked"
+
+
+def test_model_error_is_error_status():
+    summary = rec.summarize_run_results(_results(
+        ("model.pm25.clean_station_hour", "error"),
+        ("test.pm25.gate_future_hours", "fail"),
+    ))
+    assert summary["status"] == "error"
+    assert summary["models_built"] == 0
+
+
+def test_warn_tests_do_not_block():
+    summary = rec.summarize_run_results(_results(
+        ("test.pm25.some_warning", "warn"),
+        ("test.pm25.gate_future_hours", "skipped"),
+    ))
+    assert summary["status"] == "ok"
+    assert summary["tests_warned"] == 1
+    assert summary["tests_passed"] == 0
+
+
+def test_test_error_marks_run_error_and_counts_as_failed():
+    summary = rec.summarize_run_results(_results(("test.pm25.broken", "error")))
+    assert summary["status"] == "error"
+    assert summary["tests_failed"] == 1
+    assert summary["failed_tests"] == ["test.pm25.broken"]
+
+
+def test_unknown_status_counts_as_error():
+    summary = rec.summarize_run_results(_results(("model.pm25.x", "weird")))
+    assert summary["status"] == "error"
+
+
+def test_missing_results_file_prints_type_only(tmp_path, capsys):
+    rc = rec.main(["--target", "local", "--results", str(tmp_path / "absent.json")])
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert out.strip() == "failed: FileNotFoundError"
+
+
+@pytest.mark.integration
+def test_record_inserts_one_row_and_never_prints_host(migrated_db, tmp_path, monkeypatch, capsys):
+    import os
+
+    dsn = os.environ["DATABASE_URL"]
+    path = tmp_path / "run_results.json"
+    path.write_text(json.dumps(_results(
+        ("model.pm25.clean_station_hour", "success"),
+        ("test.pm25.gate_valid_share_recent_days", "fail"),
+    )), encoding="utf-8")
+    monkeypatch.setenv("GITHUB_RUN_ID", "424242")
+
+    assert rec.main(["--target", "local", "--results", str(path), "--seeded-fault"]) == 0
+
+    out = capsys.readouterr().out
+    assert "localhost" not in out
+    assert dsn not in out
+    rows = migrated_db.execute(
+        "select count(*), max(status), max(github_run_id), bool_and(seeded_fault), "
+        "max(tests_failed), max(failed_tests::text) from ops.dbt_run"
+    ).fetchone()
+    assert rows[0] == 1
+    assert rows[1] == "blocked"
+    assert rows[2] == "424242"
+    assert rows[3] is True
+    assert rows[4] == 1
+    assert json.loads(rows[5]) == ["test.pm25.gate_valid_share_recent_days"]
