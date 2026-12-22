@@ -45,11 +45,16 @@ def main(argv: list[str] | None = None) -> int:
     add_target_argument(parser)
     args = parser.parse_args(argv)
     try:
-        package = requests.get(PACKAGE_URL, timeout=30).json()["result"]
-        ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
         with connect_target(args.target) as conn:
+            package = requests.get(PACKAGE_URL, timeout=30).json()["result"]
+            ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
             for year in args.years:
-                url = pick_resource(package, year)
+                try:
+                    url = pick_resource(package, year)
+                except ValueError as exc:
+                    # the message is ours (NOT FOUND / ambiguous + year), never a host or DSN
+                    print(f"failed: {exc}")
+                    return 1
                 resp = requests.get(url, timeout=120)
                 resp.raise_for_status()
                 path = ARCHIVE_DIR / f"{year}.csv"
@@ -57,6 +62,8 @@ def main(argv: list[str] | None = None) -> int:
                 parsed = parse_archive_csv(str(path), year)
                 counts = load_archive(conn, parsed, path.name)
                 stations = len({d.station_id for d in parsed.days})
+                first = min((d.date_bkk for d in parsed.days), default=None)
+                last = max((d.date_bkk for d in parsed.days), default=None)
                 print(
                     f"{year}: encoding={parsed.encoding} date_order={parsed.date_order} "
                     f"rows_read={parsed.rows_read} blank_rows={parsed.blank_rows} "
@@ -65,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"non_numeric_cells={parsed.non_numeric_cells} "
                     f"out_of_range_cells={parsed.out_of_range_cells} "
                     f"days={len(parsed.days)} stations={stations} "
+                    f"first={first} last={last} "
                     f"inserted={counts['inserted']} updated={counts['updated']} "
                     f"unchanged={counts['unchanged']}"
                 )
