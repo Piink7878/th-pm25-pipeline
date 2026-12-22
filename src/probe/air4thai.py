@@ -9,9 +9,9 @@ class ProbeError(Exception):
     pass
 
 
-def fetch_live(url: str, timeout: int = 20) -> dict:
+def fetch_live(url: str, timeout: int = 20, verify: str | bool = True) -> dict:
     try:
-        resp = requests.get(url, timeout=timeout)
+        resp = requests.get(url, timeout=timeout, verify=verify)
     except requests.RequestException as exc:
         # exception text can contain the host, so only the type is kept
         raise ProbeError(f"request failed: {type(exc).__name__}") from None

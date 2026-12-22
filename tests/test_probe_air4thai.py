@@ -102,3 +102,12 @@ def test_summarize_treats_null_pm25_block_as_missing():
     result = summarize(payload)
     assert result["stations"] == 3
     assert result["stations_with_pm25"] == 1
+
+
+def test_fetch_live_passes_verify_to_requests():
+    with mock.patch(
+        "src.probe.air4thai.requests.get",
+        return_value=mocked_response(json.dumps(load_sample())),
+    ) as get:
+        fetch_live("https://example.invalid/feed", verify="/tmp/ca.pem")
+    assert get.call_args.kwargs["verify"] == "/tmp/ca.pem"
