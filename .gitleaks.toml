@@ -17,4 +17,8 @@ description = "Known-safe local and test values"
 regexes = [
   '''^postgres(?:ql)?://pm25:pm25@(?:localhost|127\.0\.0\.1):\d+/pm25''',
   '''^postgres(?:ql)?://u:p@''',
+  # fake DSNs in tests: the reserved .invalid TLD can never be a real host
+  '''^postgres(?:ql)?://[^@\s]+@[^\s/:]*\.invalid[:/]''',
+  # fake loopback DSN in test_migrate CLI failure test (port 1 is never listening)
+  '''^postgres(?:ql)?://fakeuser:pw@127\.0\.0\.1:1/fakedb''',
 ]

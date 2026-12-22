@@ -1,7 +1,7 @@
 import psycopg
 import pytest
 
-from src.migrate import apply_migrations, main
+from src.migrate import DEFAULT_DIR, apply_migrations, main
 
 EXPECTED_TABLES = {
     "raw.air4thai_station_hour",
@@ -10,7 +10,9 @@ EXPECTED_TABLES = {
     "ref.station",
     "ops.poll_log",
     "ops.schema_version",
+    "ops.dbt_run",
 }
+MIGRATION_FILES = sorted(p.name for p in DEFAULT_DIR.glob("[0-9][0-9][0-9]_*.sql"))
 
 
 @pytest.mark.integration
@@ -44,7 +46,7 @@ def test_raw_primary_key_rejects_duplicate_station_hour(migrated_db):
 def test_apply_first_run_returns_001_and_releases_lock(migrated_db):
     with migrated_db.transaction():
         migrated_db.execute("drop schema if exists raw, ref, ops cascade")
-    assert apply_migrations(migrated_db) == ["001_init.sql"]
+    assert apply_migrations(migrated_db) == MIGRATION_FILES
     held = migrated_db.execute(
         "select count(*) from pg_locks where locktype = 'advisory' and objid = 4242"
     ).fetchone()[0]
