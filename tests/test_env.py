@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -21,10 +22,11 @@ def test_connect_error_hides_host():
     assert "postgresql://" not in str(exc_info.value)
 
 
+def git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+
+
 def test_gitignore_protects_secrets():
-    lines = {
-        line.strip()
-        for line in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
-    }
-    assert ".env" in lines
-    assert "samples/" in lines
+    assert git("check-ignore", "-q", ".env").returncode == 0
+    assert git("check-ignore", "-q", "samples/x").returncode == 0
+    assert ".env" not in git("ls-files").stdout.splitlines()

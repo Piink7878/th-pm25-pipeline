@@ -7,6 +7,19 @@ status: work in progress
 ## Run locally
 
 ```sh
+python -m venv .venv
+.venv/Scripts/activate        # Windows; on macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+
 docker compose up -d
+pytest
+```
+
+If port 5432 is already taken on your machine, set `PM25_DB_PORT` to a free port
+for `docker compose`, and export a matching `DATABASE_URL` (Python does not read `.env`):
+
+```sh
+PM25_DB_PORT=5433 docker compose up -d
+export DATABASE_URL=postgresql://pm25:pm25@localhost:5433/pm25
 pytest
 ```
