@@ -7,6 +7,7 @@ deleted before and after; seeded results are recorded with seeded_fault = true.
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -18,7 +19,9 @@ from psycopg.conninfo import conninfo_to_dict  # noqa: E402
 
 from scripts.record_dbt_run import summarize_run_results  # noqa: E402
 from src.target import connect_target  # noqa: E402
+from tests.conftest import _guard  # noqa: E402
 
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 LOCAL_PORT = 5433
 MIN_RAW_ROWS = 100
@@ -65,13 +68,28 @@ def refuse_reason(dsn: str) -> str | None:
     return None
 
 
+def build_result_error(returncode: int, results_exist: bool) -> str | None:
+    # dbt exits 1 when a test or model fails (expected in step 3); 2+ means the wrapper or dbt itself broke
+    if returncode not in (0, 1):
+        return f"dbt build exit code {returncode}"
+    if not results_exist:
+        return "dbt build wrote no run_results.json"
+    return None
+
+
 def run_dbt_build() -> None:
+    # a stale results file must never be recorded as this build's outcome
+    RUN_RESULTS.unlink(missing_ok=True)
     proc = subprocess.run(
         [*RUNNER, "build"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace"
     )
     for line in proc.stdout.splitlines():
-        if line.startswith("Done.") or "Completed with" in line:
-            print(f"  dbt: {line.strip()}", flush=True)
+        clean = ANSI.sub("", line).strip()
+        if "Done." in clean or "Completed with" in clean:
+            print(f"  dbt: {clean}", flush=True)
+    reason = build_result_error(proc.returncode, RUN_RESULTS.exists())
+    if reason:
+        raise DemoStop(reason)
 
 
 def record(seeded: bool) -> None:
@@ -168,8 +186,11 @@ def main() -> int:
         print(f"REFUSED: {reason}")
         return 2
     with connect_target("local") as conn:
-        if conn.info.port != LOCAL_PORT or conn.execute("select current_database()").fetchone()[0] != "pm25":
-            print("REFUSED: connected database is not localhost:5433/pm25")
+        # effective host and port after libpq defaults such as PGHOST, same rule as the test fixture
+        db_name = conn.execute("select current_database()").fetchone()[0]
+        reason = _guard(conn.info.host, conn.info.hostaddr, conn.info.port, db_name, False)
+        if reason or conn.info.port != LOCAL_PORT:
+            print(f"REFUSED: {reason or 'port is not 5433'}")
             return 2
         try:
             run(conn)
@@ -182,8 +203,11 @@ def main() -> int:
             print(f"DEMO FAIL at step {exc}")
             return 1
         finally:
-            # seeded rows never outlive the demo, even on failure
-            print(f"cleanup removed={delete_seeded(conn)}", flush=True)
+            # seeded rows never outlive the demo, even on failure; a cleanup error must not hide the original one
+            try:
+                print(f"cleanup removed={delete_seeded(conn)}", flush=True)
+            except Exception as exc:
+                print(f"cleanup failed: {type(exc).__name__}", flush=True)
 
 
 if __name__ == "__main__":
