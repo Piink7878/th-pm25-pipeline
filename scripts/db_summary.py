@@ -33,9 +33,10 @@ def summarise(conn) -> list[str]:
     lines.append(f"air4thai hour_utc min: {lo}")
     lines.append(f"air4thai hour_utc max: {hi}")
     lines.append(f"air4thai distinct stations: {stations}")
-    lines.append("last 5 polls (poll_id, status, error_type, inserted, existing, conflicting, rejected, started_at):")
+    lines.append("last 5 polls (poll_id, status, error_type, stations, inserted, existing, conflicting, rejected, started_at):")
     for row in conn.execute(
-        "select poll_id, status, error_type, rows_inserted, rows_existing, rows_conflicting, "
+        "select poll_id, status, error_type, stations_in_payload, rows_inserted, rows_existing, "
+        "rows_conflicting, "
         "rows_rejected, started_at from ops.poll_log order by poll_id desc limit 5"
     ).fetchall():
         lines.append("  " + " ".join(str(v) for v in row))
