@@ -1,0 +1,25 @@
+name: probe-db
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: select 1 on Supabase (prints no host or URL)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          python - <<'PY'
+          import os
+          from src.db import connect
+          c = connect(os.environ["SUPABASE_DB_URL"])
+          print("select1:", c.execute("select 1").fetchone()[0])
+          print("db_bytes:", c.execute("select pg_database_size(current_database())").fetchone()[0])
+          PY
