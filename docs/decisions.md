@@ -23,6 +23,6 @@ Thresholds were fixed before measuring. Status as of 2026-12-23. `PENDING` items
 - **Sources dropped:** none yet.
 
 ## Open items before Part 1 closes
-1. Supabase: `select 1` locally and from the workflow (**PENDING**: needs the project and the `SUPABASE_DB_URL` secret from the user).
+1. Supabase: DONE. `select 1` works locally and from a GitHub runner via the Session pooler (IPv4): [run 51132029444](https://github.com/Piink7878/th-pm25-pipeline/actions/runs/51132029444); the log shows no host or URL. Empty-database size on Supabase is 11.1 MB (local baseline was ~8.1 MB), so the storage figures shift up by about 3 MB: verdicts unchanged.
 2. Gate (a): one Bangkok-daytime runner run.
 3. Refresh the pinned certificate bundle before the server's leaf certificate expires on 2026-12-29.
