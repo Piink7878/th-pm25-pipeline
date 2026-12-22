@@ -21,3 +21,9 @@ models:
       +schema: clean
 flags:
   send_anonymous_usage_stats: false
+
+seeds:
+  pm25:
+    sentinel_values:
+      +column_types:
+        token: text

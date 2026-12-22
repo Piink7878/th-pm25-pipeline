@@ -7,4 +7,4 @@ select
     s.name_en
 from {{ source('ref', 'station') }} as s
 left join {{ ref('province_alias') }} as a
-    on a.label_key = lower(regexp_replace(trim(s.province_label), '\s+', ' ', 'g'))
+    on a.label_key = lower(trim(regexp_replace(s.province_label, '\s+', ' ', 'g')))

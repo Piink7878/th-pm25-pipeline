@@ -83,3 +83,24 @@ def test_main_failure_prints_type_only(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "failed: OSError" in out
     assert "zz-fake.invalid" not in out
+
+
+def test_main_supabase_output_masks_host_user_and_password(monkeypatch, capsys):
+    dsn = "postgresql://postgres.zzref:zzpw@zz-fake.invalid:6543/postgres"
+    monkeypatch.setenv("SUPABASE_DB_URL", dsn)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    leak = "connection to zz-fake.invalid as postgres.zzref with zzpw failed"
+    monkeypatch.setattr(run_dbt.subprocess, "Popen", lambda *a, **k: FakeProc([leak + "\n"]))
+    assert run_dbt.main(["--target", "supabase", "--", "run"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    masks = [line for line in lines if line.startswith("::add-mask::")]
+    # GitHub hides masked values, so the mask lines are the only place raw values may appear
+    assert masks == [
+        "::add-mask::zz-fake.invalid",
+        "::add-mask::postgres.zzref",
+        "::add-mask::zzpw",
+    ]
+    out = "\n".join(line for line in lines if not line.startswith("::add-mask::"))
+    for secret in ("zz-fake.invalid", "postgres.zzref", "zzpw"):
+        assert secret not in out
+    assert "***" in out
