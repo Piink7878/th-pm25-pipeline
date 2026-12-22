@@ -15,6 +15,6 @@ tags = ["database", "credentials"]
 description = "Known-safe local and test values"
 # local docker-compose default, the CI service container (ci.yml), and tests with the dummy u:p
 regexes = [
-  '''postgres(?:ql)?://pm25:pm25@(?:localhost|127\.0\.0\.1):\d+/pm25''',
-  '''postgres(?:ql)?://u:p@''',
+  '''^postgres(?:ql)?://pm25:pm25@(?:localhost|127\.0\.0\.1):\d+/pm25''',
+  '''^postgres(?:ql)?://u:p@''',
 ]

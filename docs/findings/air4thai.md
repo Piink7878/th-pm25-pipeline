@@ -97,4 +97,4 @@ Runner: GitHub-hosted Ubuntu, Azure westus/westus3 (outside Thailand). Run 1 was
 | [51117306983](https://github.com/Piink7878/th-pm25-pipeline/actions/runs/51117306983) | used | OK: 181 stations, latency 2.0 s | 00:02 Asia/Bangkok (night) |
 | [51122010513](https://github.com/Piink7878/th-pm25-pipeline/actions/runs/51122010513) | used | OK: 181 stations, latency 1.67 s | 00:22 Asia/Bangkok (night), 20 min after run 2 |
 
-Open for gate (a): a Bangkok-daytime run (runs 2 and 3 are both at night), and the terms of use (not located). The pinned bundle must be refreshed before the server's leaf certificate expires on 2026-12-29 07:32 UTC.
+Open for gate (a): a Bangkok-daytime run (runs 2 and 3 are both at night), and the terms of use (not located). The pinned bundle holds intermediates only (refresh due before 2027-03-12). Separately, the server's own leaf certificate expires 2026-12-29 07:32 UTC: if the server does not renew it, every verifying client fails.
