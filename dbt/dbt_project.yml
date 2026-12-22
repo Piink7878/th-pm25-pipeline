@@ -19,6 +19,9 @@ models:
     clean:
       +materialized: table
       +schema: clean
+    mart:
+      +materialized: table
+      +schema: mart
 flags:
   send_anonymous_usage_stats: false
 
