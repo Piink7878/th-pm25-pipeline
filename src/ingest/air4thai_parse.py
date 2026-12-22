@@ -1,3 +1,4 @@
+import math
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -35,21 +36,32 @@ class ParsedPoll:
 
 def _float_or_none(value):
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
         return None
+    return number if math.isfinite(number) else None
 
 
 def _hour_utc(date_value, time_value):
     # strptime rejects 24:00 and garbage; minutes are floored to the hour
-    local = datetime.strptime(f"{date_value} {time_value}", "%Y-%m-%d %H:%M")
+    if not isinstance(date_value, str) or not isinstance(time_value, str):
+        raise ValueError("missing timestamp")
+    local = datetime.strptime(
+        f"{date_value.strip()} {time_value.strip()}", "%Y-%m-%d %H:%M"
+    )
     return local.replace(minute=0, tzinfo=BANGKOK).astimezone(timezone.utc)
 
 
 def _province_label(area_en):
-    if not area_en:
+    if not isinstance(area_en, str) or not area_en:
         return None
     return " ".join(area_en.split(",")[-1].split()) or None
+
+
+def _block(parent, key):
+    # a malformed (non-dict) block behaves like a missing one
+    value = parent.get(key)
+    return value if isinstance(value, dict) else {}
 
 
 def parse_payload(payload: dict) -> ParsedPoll:
@@ -59,12 +71,15 @@ def parse_payload(payload: dict) -> ParsedPoll:
     stations: dict[str, StationRef] = {}
 
     for raw in payload["stations"]:
+        if not isinstance(raw, dict):
+            rejected["no_station_id"] += 1
+            continue
         station_id = str(raw.get("stationID") or "").strip().lower()
         if not station_id:
             rejected["no_station_id"] += 1
             continue
 
-        aqi_last = raw.get("AQILast") or {}
+        aqi_last = _block(raw, "AQILast")
         try:
             hour = _hour_utc(aqi_last.get("date"), aqi_last.get("time"))
         except (TypeError, ValueError):
@@ -73,25 +88,26 @@ def parse_payload(payload: dict) -> ParsedPoll:
 
         if station_id in hours:
             duplicates += 1
-        pm25 = aqi_last.get("PM25") or {}
+        pm25 = _block(aqi_last, "PM25")
         hours[station_id] = StationHour(
             station_id=station_id,
             hour_utc=hour,
             payload={
                 "station_id": station_id,
-                "date": aqi_last["date"],
-                "time": aqi_last["time"],
+                "date": aqi_last["date"].strip(),
+                "time": aqi_last["time"].strip(),
                 "pm25": pm25.get("value"),
                 "aqi": pm25.get("aqi"),
                 "color_id": pm25.get("color_id"),
             },
         )
+        area_en = raw.get("areaEN") if isinstance(raw.get("areaEN"), str) else None
         stations[station_id] = StationRef(
             station_id=station_id,
             name_th=raw.get("nameTH"),
             name_en=raw.get("nameEN"),
-            area_en=raw.get("areaEN"),
-            province_label=_province_label(raw.get("areaEN")),
+            area_en=area_en,
+            province_label=_province_label(area_en),
             lat=_float_or_none(raw.get("lat")),
             lon=_float_or_none(raw.get("long")),
             station_type=raw.get("stationType"),

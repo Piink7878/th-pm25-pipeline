@@ -145,13 +145,79 @@ def test_station_ref_fields_come_from_feed():
 
 def test_feed_max_hour_utc_is_latest_row_hour():
     parsed = parse_payload(
-        {"stations": [station("TST01", time="03:00"), station("TST02", time="05:00")]}
+        {"stations": [station("TST02", time="05:00"), station("TST01", time="03:00")]}
     )
     assert parsed.feed_max_hour_utc == datetime(2026, 12, 21, 22, 0, tzinfo=timezone.utc)
 
 
 def test_feed_max_hour_utc_is_none_when_no_rows():
     assert parse_payload({"stations": []}).feed_max_hour_utc is None
+
+
+def test_malformed_entries_never_crash_the_poll():
+    valid = station("TST05", time="04:00")
+    rows = [
+        None,
+        "TST77",
+        42,
+        {"stationID": "X", "AQILast": {"date": "2026-12-22", "time": "03:00", "PM25": "-"}},
+        valid,
+    ]
+    parsed = parse_payload({"stations": rows})
+    assert parsed.rejected == {"no_station_id": 3, "bad_timestamp": 0}
+    by_id = {h.station_id: h for h in parsed.hours}
+    assert set(by_id) == {"x", "tst05"}
+    assert by_id["x"].payload["pm25"] is None
+    assert by_id["x"].payload["aqi"] is None
+    assert by_id["x"].payload["color_id"] is None
+
+
+def test_non_dict_aqi_last_is_bad_timestamp_not_crash():
+    row = station("TST04")
+    row["AQILast"] = "2026-12-22 03:00"
+    parsed = parse_payload({"stations": [row]})
+    assert parsed.rejected == {"no_station_id": 0, "bad_timestamp": 1}
+    assert parsed.hours == []
+
+
+def test_non_str_area_en_gives_no_province():
+    ref = parse_payload({"stations": [station(areaEN=5)]}).stations[0]
+    assert ref.area_en is None
+    assert ref.province_label is None
+
+
+def test_whitespace_around_date_and_time_is_ignored():
+    padded = only_hour(station(date="2026-12-22", time=" 03:00"))
+    trailing = only_hour(station(date="2026-12-22", time="03:00 "))
+    assert padded.hour_utc == trailing.hour_utc == datetime(
+        2026, 12, 21, 20, 0, tzinfo=timezone.utc
+    )
+    assert padded.payload["time"] == "03:00"
+
+
+def test_empty_and_garbage_time_are_bad_timestamp():
+    parsed = parse_payload(
+        {"stations": [station("TST01", time=""), station("TST02", time="abc")]}
+    )
+    assert parsed.rejected == {"no_station_id": 0, "bad_timestamp": 2}
+    assert parsed.hours == []
+
+
+def test_non_finite_lat_long_become_none():
+    row = station(lat="nan", long="inf")
+    ref = parse_payload({"stations": [row]}).stations[0]
+    assert ref.lat is None
+    assert ref.lon is None
+
+
+def test_bad_last_occurrence_keeps_earlier_valid_row():
+    good = station("TST06", time="02:00")
+    bad = station("TST06", time="24:00")
+    parsed = parse_payload({"stations": [good, bad]})
+    assert parsed.rejected["bad_timestamp"] == 1
+    assert parsed.duplicates_in_payload == 0
+    assert len(parsed.hours) == 1
+    assert parsed.hours[0].payload["time"] == "02:00"
 
 
 def test_fixture_parses_three_stations_and_keeps_null_pm25():
