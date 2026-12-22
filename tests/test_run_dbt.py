@@ -43,9 +43,21 @@ def test_redact_removes_ipv4_addresses():
     assert "192.168.1.1" not in out
 
 
-def test_redact_local_keeps_pm25_text():
-    text = "pm25_mean model.pm25.x"
-    assert run_dbt.redact(text, []) == text
+class FakeProc:
+    def __init__(self, lines):
+        self.stdout = iter(lines)
+
+    def wait(self):
+        return 0
+
+
+def test_redact_local_keeps_pm25_text(monkeypatch, capsys):
+    monkeypatch.setenv("DATABASE_URL", LOCAL_DSN)
+    monkeypatch.setattr(
+        run_dbt.subprocess, "Popen", lambda *a, **k: FakeProc(["pm25_mean model.pm25.x\n"])
+    )
+    assert run_dbt.main(["--", "seed"]) == 0
+    assert "pm25_mean model.pm25.x" in capsys.readouterr().out.splitlines()
 
 
 def test_main_local_requires_database_url(monkeypatch):
