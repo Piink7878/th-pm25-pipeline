@@ -71,7 +71,7 @@ Extra arithmetic from the measured numbers (no new measurement):
 
 - Budget per hourly row to pass the gate for 1 year: 250 MB / 1,594,320 rows = about 157 bytes per row for raw + clean + mart together. Clean alone is 113.8 B, so the raw layer would have to be almost nothing.
 - Clean alone for 2 years is 362.8 MB, which is already above the 250 MB limit. So 2 years of hourly clean data fails the gate even with no raw layer.
-- Clean alone for 1 year is 181.4 MB, plus mart about 2.2 MB, so 1 year passes only if the raw layer is dropped or stored outside the database.
+- Clean alone for 1 year is 181.4 MB, plus mart about 2.2 MB, so with the full ~823 B payload, 1 year passes only if the raw layer is dropped or stored outside the database (see "Design options that fit" for the trimmed-payload design).
 - Archive window (daily, province-level): the archive spans 2011 to 2024 CE (14 daily years, see `docs/findings/archive.md`). At 77 provinces x 365 days x 14 years = 393,470 mart rows x 77.1 B, the mart for the archive window is about 30.3 MB. This is an extrapolation, not a loaded measurement.
 
 ## TOAST and JSONB compression caveat
@@ -151,7 +151,7 @@ D: recommended combination and fixes (raw trimmed; clean narrow; mart 2 yr; arch
   - 6 months: 177.9 MB = 35.6% of cap. **PASS** (limit 250 MB). This is the recommended design.
   - 12 months: 264.2 MB = 52.8% of cap. **FAIL**, over the limit by 14.2 MB.
   - 12 months with the raw unique index dropped (60-day retention): 252.5 MB = 50.5%. **FAIL**, over by 2.5 MB. Dropping the index alone is not a valid path.
-  - 12 months with 30-day raw retention (index kept): 227.2 MB = 45.4%. **PASS**, with about 23 MB headroom. This is the one 12-month path that passes.
+  - 12 months with 30-day raw retention (index kept): 227.2 MB = 45.4%. **PASS**, with about 23 MB headroom. 30-day raw retention is the only 12-month lever that passes on its own.
   - 12 months with 30-day raw retention and the index dropped: 221.3 MB = 44.3%. **PASS**.
   - Using clean full instead of narrow: 6 months 182.3 MB (36.5%) PASS; 12 months 273.0 MB (54.6%) FAIL.
 
