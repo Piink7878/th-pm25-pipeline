@@ -98,11 +98,12 @@ Province-day status in `mart.mart_province_day`:
 - Archive: `archive` if any station contributes, otherwise `missing`.
 - `hours_behind` counts distinct valid UTC hours per province per BKK day, over `clean.clean_station_hour`.
 
-Gates on the candidate (`clean.mart_province_day_candidate`; only the mart is protected by these):
-- Valid-share: a BKK day from the last 3 days with >= 100 station-hours must be at least 50% valid. Error severity.
-- Unmapped share: more than 10% of non-mobile stations without a province fails. Error severity.
-- Future hours: any station-hour more than 1 h after now fails. Error severity.
-- The flag and status rules have unit tests; the build runs 23 dbt unit tests.
+Gates (error severity). They guard `clean.mart_province_day_candidate` and everything downstream of it. A failing gate skips every downstream model: `mart_station_day`, the candidate and the published `mart_province_day` (the seeded-fault demo shows 3 models skipped).
+- Valid-share (`gate_valid_share_recent_days`) reads `clean_station_hour`: a BKK day from the last 3 days with >= 100 station-hours must be at least 50% valid.
+- Unmapped share (`gate_unmapped_station_share`) reads `dim_station`: more than 10% of non-mobile stations without a province fails.
+- Future hours (`gate_future_hours`) reads `clean_station_hour`: any station-hour more than 1 h after now fails.
+- The candidate's own tests: `mart_status_matches_hours` (status follows `hours_behind` and `stations_used`; archive rows have no hour count and are `missing` exactly when no station contributes), `mart_province_day_key_unique`, and `accepted_values` on `source` and `status`.
+- The flag and status rules have unit tests; the build runs 31 dbt unit tests.
 
 ## Latest version wins
 `stg_air4thai_station_hour` takes, per (station, hour), the row with the latest `ingested_at` (then highest `poll_id`) across the first payload (`raw.air4thai_station_hour`) and the later payloads (`raw.air4thai_revision`). `n_versions` counts the payloads. This supersedes "first payload kept" as the decision for clean output; the raw tables are unchanged.
@@ -117,7 +118,10 @@ Stations with `station_type = 'MOBILE'` (10 of 181 live stations) are excluded f
 
 ## Province seed provenance
 - `dbt/seeds/province_alias.csv` (75 rows) maps `label_key` to `province`. The label key is the last segment of the live feed's `areaEN`, whitespace collapsed and case-folded (Part 1 decision). The label-to-province pairs come from the live feed, not from an external source. Every live non-mobile station maps (0 unmapped).
-- `dbt/seeds/sentinel_values.csv`: tokens `token`, `-1`, `999`, `-`. These are flagged `sentinel`.
+- `dbt/seeds/sentinel_values.csv`: the sentinel values are `-1`, `999` and `-` (`token` is the file's CSV header, not a value). These are flagged `sentinel`.
+
+## Part 3 is provisional
+Part 3 proceeds PROVISIONALLY on the hourly-reading assumption (each `pm25` value is one hour's reading, not a 24-hour rolling value). The hourly-vs-24-hour check is inconclusive: it needs 24 consecutive hours per station, and the cron gap (see Part 4) means no station has them yet. Re-check trigger: 24 consecutive hours per station. If the check fails, the stuck rule and the station-day means are re-scoped.
 
 ## Known limits
 - `day_closed` means the calendar BKK day has ended. It does not mean the data are final: late hours or revisions can still arrive.
@@ -125,11 +129,15 @@ Stations with `station_type = 'MOBILE'` (10 of 181 live stations) are excluded f
 - `mart.mart_station_day` is published without a candidate gate. Its only gate is the upstream clean-layer tests. Upgrade: add a candidate model if a consumer outside the gate reads it.
 - The valid-share gate evaluates whole BKK days. Valid hours earlier in the day dilute an outage, so a short outage trips it only when half of that day's rows are invalid.
 - The stuck rule needs 12 consecutive identical hours. The stuck flag is structurally 0 on current data and untested on real data.
+- `day_closed` and the end of the spine (today's BKK date) are true only as of `built_at`. A later build changes them.
 
 ## What Part 4 inherits
-- **Scheduled build:** the cron has not fired yet (as of 2026-12-22 23:30 UTC). This is open. `dbt-build` is manual only (`workflow_dispatch`).
+- **Scheduled ingest:** `ingest-live` has a cron (`7,37 * * * *`, workflow active on master) and has produced 0 scheduled events. All four ingest runs are `workflow_dispatch`: 51154244678, 51170010395, 51179824132, 51193818185. Open.
+- **Scheduled build:** `dbt-build` is manual by design (`workflow_dispatch` only). Part 4 decides whether it runs on a schedule. Without a working ingest cron, a manual build publishes an empty day as `missing` (see the dbt findings).
+- **Freshness outcome:** the source freshness step runs after the recorder, so its result is not stored in `ops.dbt_run`. Part 4 stores it.
+- **Closed days and spine end:** `day_closed` and the end of the spine are true only as of `built_at`. Part 4 must read them with `built_at`.
 - **Incremental and reprocess window:** the build is a full refresh; no window exists yet. Raw is kept 60 days (G2, `docs/decisions.md` Part 2). Part 4 sets the rebuild window.
-- **Revision metrics:** `n_versions` per clean row, plus the `raw.air4thai_revision` table (row count not yet measured on Supabase).
+- **Revision metrics:** `raw.air4thai_revision` has 26 rows on Supabase (2026-12-23), and 26 clean rows have `n_versions > 1`, so real revisions exist. Part 4 tracks the rate.
 - **`ops.dbt_run` metrics:** one row per build with status, counts and failed-test IDs. A seeded-fault row is local evidence only.
 - **Stale poll rows:** a `running` poll row older than 10 minutes counts as failed.
 - **TLS:** `verify-full` for Supabase is planned for Part 4 (`sslmode=require` is used now, see `docs/findings/dbt.md`).
