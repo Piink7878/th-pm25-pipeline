@@ -121,12 +121,15 @@ def run_once(
             )
     except Exception as exc:
         conn.rollback()
-        with conn.transaction():
-            conn.execute(
-                "update ops.poll_log set status = 'failed', error_type = %s, "
-                "finished_at = now() where poll_id = %s",
-                (type(exc).__name__, poll_id),
-            )
+        try:
+            with conn.transaction():
+                conn.execute(
+                    "update ops.poll_log set status = 'failed', error_type = %s, "
+                    "finished_at = now() where poll_id = %s",
+                    (type(exc).__name__, poll_id),
+                )
+        except Exception:
+            pass  # a bookkeeping failure must not replace the original error
         raise
     return PollResult(
         poll_id=poll_id,
@@ -145,17 +148,20 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m src.ingest.live")
     add_target_argument(parser)
     args = parser.parse_args(argv)
+    bundle = ca_bundle()
     try:
         with connect_target(args.target) as conn:
             result = run_once(
                 conn,
-                lambda: fetch_live(AIR4THAI_URL, verify=ca_bundle()),
+                lambda: fetch_live(AIR4THAI_URL, verify=bundle),
                 os.environ.get("GITHUB_RUN_ID"),
             )
     except Exception as exc:
         # exception text can contain the host or DSN, so only the type is printed
         print(f"failed: {type(exc).__name__}")
         return 1
+    finally:
+        os.remove(bundle)
     print(
         f"ok: stations={result.stations_in_payload} inserted={result.rows_inserted} "
         f"existing={result.rows_existing} conflicting={result.rows_conflicting} "

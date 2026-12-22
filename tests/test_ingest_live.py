@@ -1,3 +1,4 @@
+import contextlib
 import json
 from pathlib import Path
 
@@ -158,3 +159,93 @@ def test_main_failure_prints_type_only(monkeypatch, capsys, migrated_db):
     assert "zz-fake.invalid" not in captured.out + captured.err
     logged = migrated_db.execute("select row_to_json(p)::text from ops.poll_log p").fetchall()
     assert logged and all("zz-fake.invalid" not in r[0] for r in logged)
+
+
+class _FailingBookkeepingConn:
+    """Fake connection: the failed-status write raises, so only the original error can surface."""
+
+    def __init__(self):
+        self.rolled_back = False
+
+    def transaction(self):
+        return contextlib.nullcontext()
+
+    def rollback(self):
+        self.rolled_back = True
+
+    def execute(self, sql, params=None):
+        if "status = 'failed'" in sql:
+            raise OSError("bookkeeping write failed")
+        return _Cursor()
+
+
+class _Cursor:
+    def fetchone(self):
+        return (1,)
+
+
+def test_bookkeeping_failure_does_not_mask_original_error():
+    conn = _FailingBookkeepingConn()
+
+    def broken_fetch():
+        raise ValueError("original fetch error")
+
+    with pytest.raises(ValueError, match="original fetch error"):
+        run_once(conn, broken_fetch)
+    assert conn.rolled_back
+
+
+@pytest.mark.integration
+def test_phase3_failure_leaves_no_partial_rows_and_poll_failed(monkeypatch, migrated_db):
+    from src.ingest import live
+
+    real_store = live._store
+
+    def store_then_fail(conn, poll_id, parsed):
+        real_store(conn, poll_id, parsed)
+        raise RuntimeError("injected write failure")
+
+    monkeypatch.setattr(live, "_store", store_then_fail)
+    with pytest.raises(RuntimeError):
+        run_once(migrated_db, load)
+    assert raw_count(migrated_db) == 0
+    assert migrated_db.execute("select count(*) from ref.station").fetchone()[0] == 0
+    status, error_type, _, _, _, _, _, finished = migrated_db.execute(
+        "select status, error_type, rows_inserted, rows_existing, rows_conflicting, "
+        "rows_rejected, rejected_by_reason, finished_at is not null from ops.poll_log"
+    ).fetchone()
+    assert (status, error_type, finished) == ("failed", "RuntimeError", True)
+
+
+@pytest.mark.integration
+def test_conflicting_payload_stores_first_in_raw_and_later_in_revision(migrated_db):
+    run_once(migrated_db, load)
+    changed = load()
+    changed["stations"][0]["AQILast"]["PM25"]["value"] = "99.9"
+    run_once(migrated_db, lambda: changed)
+    kept = migrated_db.execute(
+        "select payload->>'pm25' from raw.air4thai_station_hour where station_id = 'tst01'"
+    ).fetchone()[0]
+    revised = migrated_db.execute(
+        "select payload->>'pm25' from raw.air4thai_revision where station_id = 'tst01'"
+    ).fetchone()[0]
+    assert (kept, revised) == ("12.5", "99.9")
+
+
+@pytest.mark.integration
+def test_main_removes_ca_bundle_after_run(monkeypatch, migrated_db, tmp_path):
+    from src.ingest import live
+
+    bundles = []
+
+    def make_bundle():
+        path = tmp_path / f"bundle{len(bundles)}.pem"
+        path.write_text("", encoding="utf-8")
+        bundles.append(path)
+        return str(path)
+
+    monkeypatch.setattr(live, "ca_bundle", make_bundle)
+    monkeypatch.setattr(live, "fetch_live", lambda url, verify: load())
+    assert main(["--target", "local"]) == 0
+    assert len(bundles) == 1
+    assert not bundles[0].exists()

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import certifi
@@ -15,4 +16,9 @@ def test_ca_bundle_contains_certifi_and_pinned_certs():
 
 
 def test_ca_bundle_returns_fresh_file_each_call():
-    assert ca_bundle() != ca_bundle()
+    first, second = ca_bundle(), ca_bundle()
+    try:
+        assert first != second
+    finally:
+        os.remove(first)
+        os.remove(second)
