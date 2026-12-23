@@ -16,7 +16,7 @@ Part 4, Task 1. Probe of the Air4Thai history service. Counts and shapes only: n
 - The run produced no shape, row, depth or header data. `MAX_DAYS_PER_REQUEST` was not decided from it.
 - Error type and content-type were not recorded for run 1 (the diagnostic was added after the run).
 
-## Probe design after the fix (run 2 pending approval)
+## Probe design (as run in run 2)
 
 - (a) 20 stations, 2-day window ending yesterday: requests 20.
 - (b) one station, 1, 7, 31 and 60 complete days ending yesterday: requests 4. Rows per day = rows / (24 x days); a value near 1.0 means no truncation.
@@ -25,15 +25,25 @@ Part 4, Task 1. Probe of the Air4Thai history service. Counts and shapes only: n
 - (f) same station, one day each at 2026-11-01, 2026-08-01, 2026-01-01: row present or not. Requests 3.
 - Total 29 requests per run. The combined ceiling across run 1 and run 2 is 80, so run 2 may send at most 52 (`--max-requests 52`).
 
-## Results (run 2)
+## Run 2 (approved follow-up, the only usable run)
 
-PENDING. Not yet run. Requires controller approval.
+- Command: `python -I scripts/probe_history.py --target local --max-requests 52 --delay 0.5`. 29 requests, 14.4 s. Combined with run 1: 57 of 80.
+- Responses: JSON. 28 of 29 parsed; 1 error (`application/json`, body under 1 KB, not parseable), see (d).
+- Response shape: top-level keys `error`, `result`, `stations`. Each station has a `data` list of rows with keys `DATETIMEDATA`, `PM25`, plus a `summary` object that also has a `PM25` key (its value is a dict, not a reading). Labels are `YYYY-MM-DD HH:00:00`, hours 00 to 23.
+- Counts below are corrected for a counting bug found in the run 2 output. The probe counted each station's `summary` object as a data row (20 in (a), 1 in each single-station response). Fixed in `summarize_response` (test `test_station_summary_object_is_not_a_data_row`). The figures here subtract those objects; the printed raw counts were 980, 25, 169, 745, 1441 and 25.
+- (a) 20 stations, 2-day window: 20 of 20 stations have rows. 960 hourly rows (48 per station). PM25 value types: float 827, int 111, null 22. No strings. Labels: 960 of 960 match the strict format; hour-of-day range 0 to 23. Station id in the payload matches the request for every station.
+- (b) one station, complete days: 1 day = 24 rows (1.000 per day), 7 days = 168 (1.000), 31 days = 744 (1.000), 60 days = 1440 (1.000). No truncation seen at 60 days.
+- (c) today's request: 0 rows labelled later than the current Bangkok hour, 0 of them null. Caveat: the probe did not print the total hourly row count for today, so "no future labels" is not separated from "no rows for today". To be confirmed in a later check.
+- (d) station id case: the original-case id returned 24 hourly rows for yesterday. The opposite-case id returned a small non-JSON body (application/json, under 1 KB). Station ids look case-sensitive. One station tested.
+- (f) depth, one day each: 2026-11-01 = 24 rows (data present); 2026-08-01 = 0 hourly rows (only the summary object); 2026-01-01 = 0 hourly rows. Depth is at least 2026-11-01 and less than 2026-08-01 for this station.
+- Rate-limit related response headers: none (no header name contains rate, limit or retry).
+- Run 1 (see above): 28 requests with wrong parameter names (`fromDate`/`toDate`), all non-JSON. This was a probe error, not a service behaviour.
 
 ## Decisions
 
-- `MAX_DAYS_PER_REQUEST = 7`
+MAX_DAYS_PER_REQUEST = 60
 
-  Provisional: this is the default used because the probe has not decided the limit yet. Task 3 reads this line. Revisit after run 2 using the (b) rows-per-day figures.
+  Measured: a single 60-day request for one station returned full hourly coverage (1440 of 1440 rows, no truncation). This is one station, one request, so it is not evidence about server load or terms. Task 3 reads this line; a lower cap (the plan's default 7) is also defensible and is Task 3's choice.
 
 ## Open items (carried, not closed by this probe)
 

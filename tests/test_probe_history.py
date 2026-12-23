@@ -113,3 +113,18 @@ def test_probe_stops_at_the_request_budget():
 
 def test_empty_aggregate_does_not_claim_station_match():
     assert _sum_summaries([])["stationid_matches_request"] is None
+
+
+def test_station_summary_object_is_not_a_data_row():
+    payload = {
+        "stations": [
+            {
+                "stationID": "XX1t",
+                "data": [{"DATETIMEDATA": "2026-12-01 05:00:00", "PM25": 1.0}],
+                "summary": {"PM25": {"avg": 2.0, "max": 3.0}},
+            }
+        ]
+    }
+    result = summarize_response(payload, station_id="XX1t")
+    assert result["data_rows"] == 1
+    assert result["labels_bad"] == 0

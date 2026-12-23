@@ -63,7 +63,11 @@ def _walk(node, pred):
 
 
 def _rows(payload):
-    return _walk(payload, lambda d: any(PM25_KEY.fullmatch(k) for k in d))
+    # a data row has a scalar PM25; a station's "summary" object also has a PM25 key, but its value is a dict
+    return _walk(
+        payload,
+        lambda d: any(PM25_KEY.fullmatch(k) and not isinstance(v, dict) for k, v in d.items()),
+    )
 
 
 def _pm25(row):
