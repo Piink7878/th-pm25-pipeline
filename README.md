@@ -12,7 +12,7 @@ Status as of 2026-12-22 21:22 UTC (details and queries: `docs/findings/ingest.md
 
 ## Run dbt locally
 
-With `DATABASE_URL` set to a local database: `python scripts/run_dbt.py --target local -- seed` then `python scripts/run_dbt.py --target local -- build`. On GitHub, the `dbt-build` workflow runs the same steps against Supabase; it is still manual only (`workflow_dispatch`); its pg_cron job comes in a later task.
+With `DATABASE_URL` set to a local database: `python scripts/run_dbt.py --target local -- seed` then `python scripts/run_dbt.py --target local -- build`. On GitHub, the `dbt-build` workflow runs the same steps against Supabase; it is no longer manual only: it has a GitHub `schedule` backstop (`30 9 * * *`) and `workflow_dispatch`. Its pg_cron job (`dbt-build-dispatch`, `30 3 * * *`) is pending until the user creates it; it is not live yet.
 
 ## Run locally
 

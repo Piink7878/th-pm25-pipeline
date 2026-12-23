@@ -79,15 +79,24 @@ group by 1, 2, 3, 4
 order by 1, 2, 3, 4;
 
 -- name: cron_runs_by_day
--- supabase only: reads cron.job_run_details (pg_cron, last 7 days). Lateness is seconds after the
--- minute of start_time, which equals the slot minute for the jobs in docs/findings/scheduling.md.
+-- supabase only: reads cron.job_run_details (pg_cron, last 7 days). seconds_after_minute is the
+-- seconds past the minute of start_time. It equals the lateness only for jobs whose cron minute
+-- is the start minute (docs/findings/scheduling.md). It wraps after 60 s: a 75 s delay reads as 15.
 select jobid,
        (start_time at time zone 'Asia/Bangkok')::date as day_bkk,
        status,
        count(*) as runs,
-       round(avg(extract(epoch from (start_time - date_trunc('minute', start_time))))::numeric, 1) as avg_seconds_late,
-       round(max(extract(epoch from (start_time - date_trunc('minute', start_time))))::numeric, 1) as max_seconds_late
+       round(avg(extract(epoch from (start_time - date_trunc('minute', start_time))))::numeric, 1) as avg_seconds_after_minute,
+       round(max(extract(epoch from (start_time - date_trunc('minute', start_time))))::numeric, 1) as max_seconds_after_minute
 from cron.job_run_details
 where start_time > now() - interval '7 days'
 group by 1, 2, 3
 order by 1, 2, 3;
+
+-- name: http_status_recent
+-- supabase only: pg_net response status codes of the last ~6 hours (status_code only; a 401 means a
+-- rejected dispatch credential, while cron.job_run_details still shows the job as succeeded)
+select status_code, count(*) as responses
+from net._http_response
+group by 1
+order by 1;

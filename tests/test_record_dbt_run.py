@@ -193,3 +193,31 @@ def test_record_stores_freshness_columns(migrated_db, tmp_path, monkeypatch):
     assert rows[0][0] == "warn"
     assert rows[0][1]["sources"] == {"source.pm25.ops.poll_log": "warn"}
     assert rows[1][0] == "none"
+
+
+def test_corrupt_sources_file_records_error(tmp_path):
+    path = tmp_path / "sources.json"
+    path.write_text("{not json", encoding="utf-8")
+    assert rec.load_freshness(path) == {"status": "error", "sources": {}}
+
+
+def test_freshness_item_without_unique_id_records_error(tmp_path):
+    path = tmp_path / "sources.json"
+    path.write_text(json.dumps({"results": [{"status": "pass"}]}), encoding="utf-8")
+    assert rec.load_freshness(path) == {"status": "error", "sources": {}}
+
+
+@pytest.mark.integration
+def test_corrupt_freshness_keeps_the_build_row(migrated_db, tmp_path, monkeypatch):
+    results = tmp_path / "run_results.json"
+    results.write_text(json.dumps({"args": {"which": "build"}, **_results(
+        ("model.pm25.clean_station_hour", "success"),
+    )}), encoding="utf-8")
+    fresh = tmp_path / "sources.json"
+    fresh.write_text("{not json", encoding="utf-8")
+    assert rec.main(["--target", "local", "--results", str(results), "--freshness", str(fresh)]) == 0
+    row = migrated_db.execute(
+        "select count(*), max(freshness_status) from ops.dbt_run"
+    ).fetchone()
+    assert row[0] == 1
+    assert row[1] == "error"

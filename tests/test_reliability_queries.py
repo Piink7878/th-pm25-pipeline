@@ -18,7 +18,10 @@ def _blocks() -> list[tuple[str, str]]:
 
 
 def test_reliability_file_has_no_secrets():
+    # two identifiers may contain "http": the pg_net system table _http_response and the block name
+    # http_status_recent. Neither is a URL or a credential.
     text = SQL.read_text(encoding="utf-8").lower()
+    text = text.replace("_http_response", "").replace("http_status_recent", "")
     for word in ("bearer", "token", "http"):
         assert word not in text
 
@@ -32,6 +35,6 @@ def test_reliability_queries_run_on_empty_tables(migrated_db):
             continue
         migrated_db.execute(body).fetchall()
         ran.append(name)
-    assert set(skipped) == {"source_coverage", "cron_runs_by_day"}
+    assert set(skipped) == {"source_coverage", "cron_runs_by_day", "http_status_recent"}
     assert {"slot_hit_rate_by_day", "failed_and_stale_polls", "history_revisions_by_day",
             "dbt_runs_by_day"} <= set(ran)

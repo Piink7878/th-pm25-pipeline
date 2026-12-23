@@ -10,9 +10,10 @@ Counts and run IDs only. All times UTC unless marked BKK. Queries are in `sql/qu
 
 ## pg_cron dispatch (Supabase)
 
-- `ingest-live-dispatch` (`7,37 * * * *`) is already live. Its first slot was 13:37:00 UTC with a 1 s delay. Its command is not copied here.
-- Cutover time: PENDING. It is recorded in `docs/decisions.md` after the user creates the two jobs below. Before the cutover, polls on `:07/:37` are GitHub-scheduled; after it, they are pg_cron-dispatched.
-- Actions run ID of the first pg_cron dispatch: PENDING.
+- Live cutover (ingest): `ingest-live-dispatch` (`7,37 * * * *`) is live. Its first pg_cron slot was 13:37:00 UTC on 2026-12-23 with a 1 s delay. From that slot on, live polls on `:07/:37` are pg_cron-dispatched. Its command is not copied here.
+- Actions run ID of that first pg_cron dispatch: PENDING (controller records it).
+- Cutover PENDING: `ingest-history-dispatch` (`17 2,14 * * *`), created by the user with the template below. Its cutover time is recorded in `docs/decisions.md` when it fires.
+- Cutover PENDING: `dbt-build-dispatch` (`30 3 * * *`), created by the user with the template below. Its cutover time is recorded in `docs/decisions.md` when it fires.
 
 ### Scheduling order (why the times are what they are)
 
@@ -34,6 +35,7 @@ select cron.schedule(
     headers := jsonb_build_object(
       'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'github_dispatch_token'),
       'Accept', 'application/vnd.github+json',
+      'Content-Type', 'application/json',
       'X-GitHub-Api-Version', '2022-11-28',
       'User-Agent', 'pm25-pipeline-dispatch'
     ),
@@ -52,6 +54,7 @@ select cron.schedule(
     headers := jsonb_build_object(
       'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'github_dispatch_token'),
       'Accept', 'application/vnd.github+json',
+      'Content-Type', 'application/json',
       'X-GitHub-Api-Version', '2022-11-28',
       'User-Agent', 'pm25-pipeline-dispatch'
     ),
@@ -82,7 +85,19 @@ If `has_literal` is `true` for any job, stop and tell the user to remove the lit
 
 ### Token expiry
 
-2027-03-23: rotate the token in Vault with one `vault.update_secret` call (the new value is entered by the user). An expired token stops all three pg_cron jobs at once; the GitHub `schedule` backstops are then the only trigger. `sql/queries/reliability.sql` (`dbt_runs_by_day`, `cron_runs_by_day`) shows zero dispatches when that happens.
+2027-03-23: rotate the token before it expires. Preferred: edit the secret `github_dispatch_token` in the Supabase Vault UI. The SQL form takes the secret id, and the new value is typed by the user in the SQL editor only (the editor keeps query history, which is why the UI is preferred):
+
+```sql
+select vault.update_secret((select id from vault.secrets where name = 'github_dispatch_token'), '<new value>');
+```
+
+An expired or rejected token does not stop the pg_cron jobs from showing success: `net.http_post` only queues the request, so `cron.job_run_details` still reports `succeeded` while GitHub returns 401. The check is the response status code (status codes only; the table keeps about 6 hours of responses):
+
+```sql
+select status_code, count(*) from net._http_response group by 1;
+```
+
+The in-data symptom is a shift in `polls_by_trigger_by_day` from `workflow_dispatch` to `schedule`, because only the GitHub backstops still fire. Any non-200/204 status code in the response check is a reason to stop and check the token.
 
 ## How to read the evidence queries
 
@@ -94,7 +109,8 @@ If `has_literal` is `true` for any job, stop and tell the user to remove the lit
 - `live_revisions_by_day`: live revisions per BKK day.
 - `source_coverage` (needs dbt): the daily coverage mart, one row per BKK day.
 - `dbt_runs_by_day`: build outcomes per BKK day with the freshness status; `seeded_fault` rows are demo evidence only.
-- `cron_runs_by_day` (supabase only): pg_cron runs per job per BKK day, by status, with the seconds after the slot minute (lateness).
+- `cron_runs_by_day` (supabase only): pg_cron runs per job per BKK day, by status, with `seconds_after_minute` (average and max). It is seconds past the minute of start, which wraps after 60 s (a 75 s delay reads as 15).
+- `http_status_recent` (supabase only): pg_net response status codes, status code only. Read it with the `cron_runs_by_day` counts: a job that succeeded in pg_cron but got 401 here did not dispatch.
 
 ## Measurements
 

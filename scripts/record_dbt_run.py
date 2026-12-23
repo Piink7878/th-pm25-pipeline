@@ -89,7 +89,11 @@ def load_freshness(path: Path) -> dict:
     # a missing file means the source freshness step did not run; it is recorded, not a failure
     if not path.exists():
         return {"status": "none", "sources": {}}
-    return summarize_freshness(json.loads(path.read_text(encoding="utf-8")))
+    try:
+        return summarize_freshness(json.loads(path.read_text(encoding="utf-8")))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        # a corrupt or unexpected file must not lose the build row: record it as an error
+        return {"status": "error", "sources": {}}
 
 
 def main(argv: list[str] | None = None) -> int:
