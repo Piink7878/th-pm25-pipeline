@@ -7,7 +7,7 @@ Part 4, Task 1. Probe of the Air4Thai history service. Counts and shapes only: n
 - Path: `/forweb/getHistoryData.php` on the same host as the live feed (the URL is derived from `AIR4THAI_URL`, not written out here).
 - Query: `stationID`, `param=PM25`, `type=hr`, `sdate` and `edate` as `YYYY-MM-DD`, `stime=00`, `etime=23`. Taken from the earlier investigation's working probe (`.superpowers/sdd/investigation-pm25-semantics.md`).
 - Request headers: generic `User-Agent: th-pm25-pipeline (portfolio project)`, `timeout=20`, `verify=src.tls.ca_bundle()`.
-- Response shape (from the earlier investigation, not yet re-confirmed by this probe): `{result, error, stations: [{stationID, params, data: [{DATETIMEDATA, PM25}], summary}]}`.
+- Response shape (from the earlier investigation; confirmed by run 2 below): `{result, error, stations: [{stationID, params, data: [{DATETIMEDATA, PM25}], summary}]}`.
 
 ## Run 1 (did not return data)
 
@@ -27,7 +27,7 @@ Part 4, Task 1. Probe of the Air4Thai history service. Counts and shapes only: n
 
 ## Run 2 (approved follow-up, the only usable run)
 
-- Command: `python -I scripts/probe_history.py --target local --max-requests 52 --delay 0.5`. 29 requests, 14.4 s. Combined with run 1: 57 of 80.
+- Command: `python -I scripts/probe_history.py --target local --max-requests 52 --delay 0.5`. 29 requests, 14.4 s of fetch time (the 0.5 s delays between requests are not included). Combined with run 1: 57 of 80.
 - Responses: JSON. 28 of 29 parsed; 1 error (`application/json`, body under 1 KB, not parseable), see (d).
 - Response shape: top-level keys `error`, `result`, `stations`. Each station has a `data` list of rows with keys `DATETIMEDATA`, `PM25`, plus a `summary` object that also has a `PM25` key (its value is a dict, not a reading). Labels are `YYYY-MM-DD HH:00:00`, hours 00 to 23.
 - Counts below are corrected for a counting bug found in the run 2 output. The probe counted each station's `summary` object as a data row (20 in (a), 1 in each single-station response). Fixed in `summarize_response` (test `test_station_summary_object_is_not_a_data_row`). The figures here subtract those objects; the printed raw counts were 980, 25, 169, 745, 1441 and 25.
@@ -35,13 +35,15 @@ Part 4, Task 1. Probe of the Air4Thai history service. Counts and shapes only: n
 - (b) one station, complete days: 1 day = 24 rows (1.000 per day), 7 days = 168 (1.000), 31 days = 744 (1.000), 60 days = 1440 (1.000). No truncation seen at 60 days.
 - (c) today's request: 0 rows labelled later than the current Bangkok hour, 0 of them null. Caveat: the probe did not print the total hourly row count for today, so "no future labels" is not separated from "no rows for today". To be confirmed in a later check.
 - (d) station id case: the original-case id returned 24 hourly rows for yesterday. The opposite-case id returned a small non-JSON body (application/json, under 1 KB). Station ids look case-sensitive. One station tested.
-- (f) depth, one day each: 2026-11-01 = 24 rows (data present); 2026-08-01 = 0 hourly rows (only the summary object); 2026-01-01 = 0 hourly rows. Depth is at least 2026-11-01 and less than 2026-08-01 for this station.
+- (f) depth, one day each: 2026-11-01 = 24 rows (data present); 2026-08-01 = 0 hourly rows (only the summary object); 2026-01-01 = 0 hourly rows. Depth is at least 2026-11-01 for this station; no rows on 2026-08-01 (an outage of that one station on that day is not ruled out, so this is not a proven depth limit).
 - Rate-limit related response headers: none (no header name contains rate, limit or retry).
 - Run 1 (see above): 28 requests with wrong parameter names (`fromDate`/`toDate`), all non-JSON. This was a probe error, not a service behaviour.
 
 ## Decisions
 
 MAX_DAYS_PER_REQUEST = 60
+
+Measured, not operational: 60 days returned complete for ONE station in ONE request; it says nothing about load or terms. Controller ruling for Task 3: the operational constant is `MAX_DAYS_PER_REQUEST = 7` (the plan default), so the auto sync window is 144 h and about 182 requests per run. The corrected row counts above were derived by subtraction; the fixed probe was not re-run against the service. The `result`/`error` values were not observed (open item).
 
   Measured: a single 60-day request for one station returned full hourly coverage (1440 of 1440 rows, no truncation). This is one station, one request, so it is not evidence about server load or terms. Task 3 reads this line; a lower cap (the plan's default 7) is also defensible and is Task 3's choice.
 
