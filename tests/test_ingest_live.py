@@ -265,3 +265,14 @@ def test_main_removes_ca_bundle_after_run(monkeypatch, migrated_db, tmp_path):
     assert main(["--target", "local"]) == 0
     assert len(bundles) == 1
     assert not bundles[0].exists()
+
+
+@pytest.mark.integration
+def test_poll_log_records_trigger(migrated_db):
+    scheduled = run_once(migrated_db, load, trigger="schedule")
+    default = run_once(migrated_db, lambda: load())
+    rows = dict(
+        migrated_db.execute("select poll_id, trigger from ops.poll_log").fetchall()
+    )
+    assert rows[scheduled.poll_id] == "schedule"
+    assert rows[default.poll_id] is None

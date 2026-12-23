@@ -99,12 +99,13 @@ def run_once(
     conn: psycopg.Connection,
     fetch: Callable[[], dict],
     github_run_id: str | None = None,
+    trigger: str | None = None,
 ) -> PollResult:
     with conn.transaction():
         poll_id = conn.execute(
-            "insert into ops.poll_log (status, github_run_id) values ('running', %s) "
+            "insert into ops.poll_log (status, github_run_id, trigger) values ('running', %s, %s) "
             "returning poll_id",
-            (github_run_id,),
+            (github_run_id, trigger),
         ).fetchone()[0]
     try:
         payload = fetch()
@@ -163,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
                 conn,
                 lambda: fetch_live(AIR4THAI_URL, verify=bundle),
                 os.environ.get("GITHUB_RUN_ID"),
+                os.environ.get("GITHUB_EVENT_NAME"),
             )
     except Exception as exc:
         # exception text can contain the host or DSN, so only the type is printed

@@ -47,6 +47,13 @@ Measured, not operational: 60 days returned complete for ONE station in ONE requ
 
   Measured: a single 60-day request for one station returned full hourly coverage (1440 of 1440 rows, no truncation). This is one station, one request, so it is not evidence about server load or terms. Task 3 reads this line; a lower cap (the plan's default 7) is also defensible and is Task 3's choice.
 
+## Parser and store contract (Part 4, Task 2)
+
+- `parse_history` reads only each station's `data` list; `summary` (whose `PM25` is a dict, not a reading) is ignored.
+- Stored payload is `{"pm25": <value as received>}`. Run 2 types: float, int and null only (no strings), so null stays null and numbers are stored as received.
+- Rejected reasons: `bad_timestamp`, `station_mismatch` (counts every data row of the whole response, none stored), `future_hour` (more than 1 h ahead of now), `duplicate_in_response` (last wins).
+- Raw rule matches live: first payload wins in `raw.air4thai_history_hour`; a different later payload goes to `raw.air4thai_history_revision`.
+
 ## Open items (carried, not closed by this probe)
 
 - History service terms of use and rate limits: unknown. PCD was asked only informally. The User-Agent is generic; requests are sequential, delayed and capped.
