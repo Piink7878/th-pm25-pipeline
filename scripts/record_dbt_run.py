@@ -1,6 +1,6 @@
 """Record the outcome of the last dbt build (dbt/target/run_results.json) in ops.dbt_run.
 
-Usage: python scripts/record_dbt_run.py [--target local|supabase] [--results PATH] [--seeded-fault]
+Usage: python scripts/record_dbt_run.py [--target local|supabase] [--results PATH] [--freshness PATH] [--seeded-fault]
 Only unique_ids are stored, never messages: a connection error message can contain the host.
 Does not run migrations; run python -m src.migrate first.
 """
@@ -19,6 +19,8 @@ from psycopg.types.json import Jsonb  # noqa: E402
 from src.target import add_target_argument, connect_target  # noqa: E402
 
 DEFAULT_RESULTS = ROOT / "dbt" / "target" / "run_results.json"
+DEFAULT_FRESHNESS = ROOT / "dbt" / "target" / "sources.json"
+FRESHNESS_RANK = {"pass": 0, "warn": 1, "error": 2}
 
 
 def is_build_result(data: dict) -> bool:
@@ -71,10 +73,30 @@ def summarize_run_results(data: dict) -> dict:
     }
 
 
+def summarize_freshness(data: dict) -> dict:
+    sources: dict[str, str] = {}
+    for item in data.get("results", []):
+        status = "error" if item.get("status") == "runtime error" else item.get("status")
+        # unknown statuses are never ok
+        sources[item["unique_id"]] = status if status in FRESHNESS_RANK else "error"
+    if not sources:
+        return {"status": "none", "sources": {}}
+    worst = max(sources.values(), key=FRESHNESS_RANK.__getitem__)
+    return {"status": worst, "sources": sources}
+
+
+def load_freshness(path: Path) -> dict:
+    # a missing file means the source freshness step did not run; it is recorded, not a failure
+    if not path.exists():
+        return {"status": "none", "sources": {}}
+    return summarize_freshness(json.loads(path.read_text(encoding="utf-8")))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python scripts/record_dbt_run.py")
     add_target_argument(parser)
     parser.add_argument("--results", type=Path, default=DEFAULT_RESULTS)
+    parser.add_argument("--freshness", type=Path, default=DEFAULT_FRESHNESS)
     parser.add_argument("--seeded-fault", action="store_true")
     args = parser.parse_args(argv)
     try:
@@ -83,12 +105,14 @@ def main(argv: list[str] | None = None) -> int:
             print("not a build result")
             return 1
         summary = summarize_run_results(data)
+        freshness = load_freshness(args.freshness)
         with connect_target(args.target) as conn:
             with conn.transaction():
                 conn.execute(
                     "insert into ops.dbt_run (github_run_id, target, status, models_built, models_skipped, "
-                    "tests_passed, tests_failed, tests_warned, failed_tests, skipped_models, seeded_fault) "
-                    "values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    "tests_passed, tests_failed, tests_warned, failed_tests, skipped_models, seeded_fault, "
+                    "freshness_status, freshness) "
+                    "values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         os.environ.get("GITHUB_RUN_ID"),
                         args.target,
@@ -101,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
                         Jsonb(summary["failed_tests"]),
                         Jsonb(summary["skipped_models"]),
                         args.seeded_fault,
+                        freshness["status"],
+                        Jsonb(freshness),
                     ),
                 )
     except Exception as exc:
@@ -111,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
         f"recorded status={summary['status']} seeded_fault={args.seeded_fault} "
         f"built={summary['models_built']} skipped={summary['models_skipped']} "
         f"passed={summary['tests_passed']} failed={summary['tests_failed']} "
-        f"warned={summary['tests_warned']}"
+        f"warned={summary['tests_warned']} freshness={freshness['status']}"
     )
     return 0
 

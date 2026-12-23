@@ -1,6 +1,9 @@
 name: dbt-build
 
 on:
+  schedule:
+    # backstop only: the primary trigger is the Supabase pg_cron job dbt-build-dispatch (docs/findings/scheduling.md)
+    - cron: '30 9 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -37,6 +40,13 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: python scripts/run_dbt.py --target supabase -- seed
 
+      - name: Source freshness (outcome recorded; a failure fails the job at the end)
+        id: fresh
+        continue-on-error: true
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: python scripts/run_dbt.py --target supabase -- source freshness
+
       - name: dbt build
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
@@ -47,10 +57,8 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           GITHUB_RUN_ID: ${{ github.run_id }}
-        run: python scripts/record_dbt_run.py --target supabase
+        run: python scripts/record_dbt_run.py --target supabase --freshness dbt/target/sources.json
 
-      - name: Source freshness
-        if: always()
-        env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-        run: python scripts/run_dbt.py --target supabase -- source freshness
+      - name: Fail the job if source freshness failed
+        if: steps.fresh.outcome == 'failure'
+        run: exit 1

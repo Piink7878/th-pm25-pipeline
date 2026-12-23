@@ -139,3 +139,57 @@ def test_record_inserts_one_row_and_never_prints_host(migrated_db, tmp_path, mon
     assert rows[3] is True
     assert rows[4] == 1
     assert json.loads(rows[5]) == ["test.pm25.gate_valid_share_recent_days"]
+
+
+def _fresh(*items):
+    return {"results": [{"unique_id": uid, "status": status} for uid, status in items]}
+
+
+def test_freshness_worst_status_wins():
+    summary = rec.summarize_freshness(_fresh(
+        ("source.pm25.ops.poll_log", "pass"),
+        ("source.pm25.ops.history_sync_log", "warn"),
+    ))
+    assert summary == {
+        "status": "warn",
+        "sources": {"source.pm25.ops.poll_log": "pass", "source.pm25.ops.history_sync_log": "warn"},
+    }
+    worst = rec.summarize_freshness(_fresh(("a.x", "warn"), ("a.y", "error"), ("a.z", "pass")))
+    assert worst["status"] == "error"
+
+
+def test_freshness_runtime_error_is_error():
+    summary = rec.summarize_freshness(_fresh(("source.pm25.ops.poll_log", "runtime error")))
+    assert summary["status"] == "error"
+    assert summary["sources"] == {"source.pm25.ops.poll_log": "error"}
+
+
+def test_freshness_without_results_is_none():
+    assert rec.summarize_freshness({"results": []}) == {"status": "none", "sources": {}}
+
+
+def test_missing_sources_file_records_none(tmp_path, capsys):
+    assert rec.load_freshness(tmp_path / "absent.json") == {"status": "none", "sources": {}}
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.integration
+def test_record_stores_freshness_columns(migrated_db, tmp_path, monkeypatch):
+    results = tmp_path / "run_results.json"
+    results.write_text(json.dumps({"args": {"which": "build"}, **_results(
+        ("model.pm25.clean_station_hour", "success"),
+    )}), encoding="utf-8")
+    fresh = tmp_path / "sources.json"
+    fresh.write_text(json.dumps(_fresh(("source.pm25.ops.poll_log", "warn"))), encoding="utf-8")
+    monkeypatch.setenv("GITHUB_RUN_ID", "515151")
+
+    assert rec.main(["--target", "local", "--results", str(results), "--freshness", str(fresh)]) == 0
+    assert rec.main(["--target", "local", "--results", str(results),
+                     "--freshness", str(tmp_path / "absent.json")]) == 0
+
+    rows = migrated_db.execute(
+        "select freshness_status, freshness from ops.dbt_run order by run_id"
+    ).fetchall()
+    assert rows[0][0] == "warn"
+    assert rows[0][1]["sources"] == {"source.pm25.ops.poll_log": "warn"}
+    assert rows[1][0] == "none"

@@ -25,3 +25,14 @@ sources:
     schema: ops
     tables:
       - name: poll_log
+        loaded_at_field: finished_at
+        filter: "status = 'ok'"
+        freshness:
+          warn_after: {count: 75, period: minute}
+          error_after: {count: 6, period: hour}
+      - name: history_sync_log
+        loaded_at_field: finished_at
+        filter: "status in ('ok','partial')"
+        freshness:
+          warn_after: {count: 18, period: hour}
+          error_after: {count: 36, period: hour}
