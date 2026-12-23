@@ -27,6 +27,9 @@ models:
 unit_tests:
   - name: unit_clean_flags_sentinel_minus_one
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -44,6 +47,9 @@ unit_tests:
 
   - name: unit_clean_flags_negative_five
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -61,6 +67,9 @@ unit_tests:
 
   - name: unit_clean_flags_dash_and_empty
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -80,6 +89,9 @@ unit_tests:
 
   - name: unit_clean_999_is_sentinel_not_out_of_range
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -97,6 +109,9 @@ unit_tests:
 
   - name: unit_clean_1500_is_out_of_range
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -114,6 +129,9 @@ unit_tests:
 
   - name: unit_clean_stuck_11_not_flagged
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -151,6 +169,9 @@ unit_tests:
 
   - name: unit_clean_stuck_12_flagged
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -191,6 +212,9 @@ unit_tests:
   - name: unit_clean_gap_breaks_stuck_run
     description: Six identical hours, a missing hour, then six more. Twelve identical readings, but no run of 12 consecutive hours.
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -231,6 +255,9 @@ unit_tests:
   - name: unit_clean_sentinel_rows_do_not_extend_run
     description: Six identical hours, a sentinel hour, then six more identical hours. The sentinel row is not part of any run.
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -289,6 +316,9 @@ unit_tests:
   - name: unit_clean_value_change_breaks_stuck_run
     description: Six hours of 20 then six hours of 21. Twelve hours, but the value changes, so no run of 12.
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -328,6 +358,9 @@ unit_tests:
 
   - name: unit_clean_numeric_sentinel_strings_flagged
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -347,6 +380,9 @@ unit_tests:
 
   - name: unit_clean_padded_value_is_trimmed
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -364,6 +400,9 @@ unit_tests:
 
   - name: unit_clean_1000_valid_and_1000_01_out_of_range
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -384,6 +423,9 @@ unit_tests:
   - name: unit_clean_stuck_run_across_bkk_midnight_flagged
     description: Twelve identical hours from 12:00 to 23:00 UTC. The BKK date changes at 17:00 UTC, and the run is still flagged.
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -423,6 +465,9 @@ unit_tests:
 
   - name: unit_clean_12_x_1500_not_stuck
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -462,6 +507,9 @@ unit_tests:
 
   - name: unit_clean_12_x_999_not_stuck
     model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
     given:
       - input: ref('stg_air4thai_history_hour')
         rows:
@@ -692,3 +740,124 @@ unit_tests:
     expect:
       rows:
         - {station_id: 'ab1', hist_mean_24h: 12.5, n_hist_hours: 24, abs_diff: '0.0', agrees: true}
+
+  - name: unit_clean_incremental_only_emits_window_rows
+    model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: true
+    given:
+      - input: this
+        format: sql
+        rows: |
+          select 'S1'::text as station_id, '2026-12-20 12:00:00+00'::timestamptz as hour_utc
+      - input: ref('stg_air4thai_history_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-15 11:00:00+00', date_bkk: '2026-12-15', pm25_raw: '10', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 10:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 13:00:00+00', date_bkk: '2026-12-16', pm25_raw: '30', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 12:00:00+00', date_bkk: '2026-12-20', pm25_raw: '40', n_versions: 1}
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {hour_utc: '2026-12-16 13:00:00+00', pm25: 30, is_valid: true}
+        - {hour_utc: '2026-12-20 12:00:00+00', pm25: 40, is_valid: true}
+
+  - name: unit_clean_incremental_stuck_run_straddling_window
+    model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: true
+    given:
+      - input: this
+        format: sql
+        rows: |
+          select 'S1'::text as station_id, '2026-12-20 12:00:00+00'::timestamptz as hour_utc
+      - input: ref('stg_air4thai_history_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-16 07:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 08:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 09:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 10:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 11:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 12:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 13:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 14:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 15:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 16:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 17:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 18:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 19:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 20:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {hour_utc: '2026-12-16 12:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-16 13:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-16 14:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-16 15:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-16 16:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-16 17:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-16 18:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-16 19:00:00+00', flag_stuck: true, is_valid: false}
+        - {hour_utc: '2026-12-16 20:00:00+00', flag_stuck: true, is_valid: false}
+
+  - name: unit_clean_incremental_empty_this_emits_all
+    model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: true
+    given:
+      - input: this
+        format: sql
+        rows: |
+          select 'S1'::text as station_id, '2026-12-20 12:00:00+00'::timestamptz as hour_utc where false
+      - input: ref('stg_air4thai_history_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '25', n_versions: 1}
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {hour_utc: '2026-12-20 00:00:00+00', pm25: 20, is_valid: true}
+        - {hour_utc: '2026-12-20 01:00:00+00', pm25: 25, is_valid: true}
+
+  - name: unit_clean_first_build_emits_all_rows
+    model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: false
+    given:
+      - input: ref('stg_air4thai_history_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-01 00:00:00+00', date_bkk: '2026-12-01', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-20 12:00:00+00', date_bkk: '2026-12-20', pm25_raw: '25', n_versions: 1}
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {hour_utc: '2026-12-01 00:00:00+00', pm25: 20, is_valid: true}
+        - {hour_utc: '2026-12-20 12:00:00+00', pm25: 25, is_valid: true}

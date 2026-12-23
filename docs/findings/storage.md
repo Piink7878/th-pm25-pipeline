@@ -183,3 +183,23 @@ Archive raw case. This design keeps the archive only as the typed station-day ta
 - Payload trimmed to about 127 B, below the brief's 150-250 B estimate. The live feed's PM2.5 block holds only `value`, `aqi` and `color_id`, so the measured payload is the realistic minimum for those fields.
 - Bloat, as in the caveat above: these are fresh-load best cases. Clean and mart upserts and raw retention deletes leave dead tuples until vacuum, so real sizes will be larger.
 - Synthetic values: the mart, archive and clean/trimmed rows use synthetic values and labels. The scratch database briefly held the real live station objects (from `samples/air4thai_live.json`) during the baseline and raw loads. That schema was dropped after each run. No live or archive values are recorded in these docs.
+
+## Task 7: measured after the incremental clean layer (local, `--design` run)
+
+Run: `python -I scripts/measure_storage.py --design` against the local database (scratch schema, dropped after). Synthetic rows; the figures are per-row byte costs, not the local data.
+
+- Trimmed raw payload: 126.8 B average JSON per row; raw with the dedupe index 279.3 B per row (237.9 B without the index).
+- Clean (narrow): 108.3 B per row. Mart 2 years: 4.33 MB. Archive station-day 2 years: 5.07 MB.
+- Empty-database baseline: 27.90 MB. This is the whole local database at the time of the run, so it is not comparable with the 8.09 MB baseline in the Task 4 section above (the local database held restored data, see docs/findings/dbt.md).
+
+Gate (d), 250 MB limit (50% of the 500 MB cap):
+
+| Scenario | Total | % of cap | Gate (d) |
+|---|---|---|---|
+| 6 months, 60-day raw retention (recommended) | 196.8 MB | 39.4% | PASS |
+| 12 months, 60-day raw retention (recommended) | 283.1 MB | 56.6% | FAIL |
+| 12 months, 30-day raw retention, index kept | 246.5 MB | 49.3% | PASS |
+
+Clean growth horizon: clean is not bounded by raw retention. At 131,040 rows per month (182 stations, hourly) it adds about 14.2 MB per month. With 60-day raw retention the other layers take about 110.5 MB, so the 250 MB limit is reached after about 10 months (139.5 MB of headroom divided by 14.2 MB per month).
+
+Status: gate (d) PASSES at 6 months and FAILS before 12 months with the 60-day retention now in `.github/workflows/dbt-build.yml`. The retention job keeps raw bounded but does not bound clean. Decision needed before month 10: a 30-day raw retention (passes 12 months at 49.3%) or a narrower clean key (station_id as a smallint, not measured).

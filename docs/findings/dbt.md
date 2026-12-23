@@ -157,3 +157,34 @@ On this local data, `ok_polls` is not a hit rate: the local `ops.poll_log` holds
 `warn_live_only_share` covers the last 3 closed BKK days; today's partial day is excluded because early in the BKK day every live hour is still live-only, which would warn daily.
 
 Valid station-hours on 2026-12-20..24 in `clean.clean_station_hour`: 15,646. 2026-12-24 is the current day, so its zero rows show no data yet, not an outage.
+
+## Task 7: incremental clean layer and raw retention (local, counts only)
+
+Design (`dbt/models/clean/clean_station_hour.sql`): `materialized='incremental'`, `unique_key=['station_id','hour_utc']`, `incremental_strategy='delete+insert'`, `full_refresh=false`. On an incremental run W = coalesce(max(hour_utc) in clean, -infinity) minus `reprocess_hours` (96, in `dbt/dbt_project.yml`). Raw history is read from W - 24 h, so a stuck run that straddles W is counted whole; only hours >= W are written. An empty clean table does not freeze the model (coalesce to -infinity, all raw rows are emitted).
+
+Limits (documented, not defects):
+- Revisions older than the window are not reflected. The sync re-fetches about 48 to 168 h, so later revisions are invisible, not absent.
+- `--full-refresh` is a no-op on this model (`full_refresh=false`). It can never delete clean. Dropping `clean.clean_station_hour` is destructive once raw is trimmed: the dropped hours can no longer be rebuilt from raw.
+- Backfill widens the window, run locally against the target: `dbt build --select clean_station_hour+ --vars '{reprocess_hours: 1200}'` (50 days, at most the retention minus 24 h, so a stuck flag never comes from partial raw).
+
+Supabase precondition, before the first incremental build: `clean.clean_station_hour` must be rebuilt on history data. Either a recorded `dbt-build` run ID from after the Task 4 push, or a one-time `drop table clean.clean_station_hour` (user-approved) before the first incremental build. Otherwise Part 3 live-rolling rows stay forever and `collection_start` moves earlier, adding spurious spine days.
+
+Retention: `python scripts/apply_retention.py --target supabase --days 60 --execute` runs in `dbt-build.yml` after a successful record. Raw history rows are deleted only where clean holds the same (station_id, hour_utc); live raw is deleted by age. Dry run by default, minimum 30 days, one transaction, idempotent.
+
+Local runs (counts and checksums; checksum = md5 of the ordered clean rows, and of the mart's content columns):
+
+| Step | Result |
+|---|---|
+| `dbt build --full-refresh` before the change (precondition) | PASS=80 |
+| `dbt build --select clean_station_hour` after the change (16 existing unit tests with `is_incremental: false`, 4 new, 6 data tests, the model) | PASS=27 |
+| Full `dbt build`, run 1 (incremental) | PASS=84, clean 2,920 rows, 2.5 s model time |
+| Full `dbt build`, run 2 (incremental) | PASS=84, clean 2,920 rows, 2.5 s model time; clean checksum and mart checksum identical to run 1 |
+| Raw history older than 2026-12-22 00:00 UTC deleted (1,240 rows, all present in clean), full `dbt build` | PASS=84, clean inserted 1,680 rows (the rows still in raw), clean still 2,920 rows with the same checksum, mart 32,105 rows with the same checksum |
+
+The last model run took 169.6 s against 2.5 s for the others. It was a single run and I have not explained it (no concurrent job was running). Recheck the timing on the next Supabase build before trusting the timing figures.
+
+Retention-does-not-erode-the-mart check (local): deleting raw history that clean holds does not change clean or `mart.mart_province_day`, because the clean delete+insert only touches keys present in raw. The mart is built from clean, not raw.
+
+Seeded fault demo (`python scripts/seeded_fault_demo.py`, local): all steps PASS. Baseline mart 32,105 rows; seeded batch of 1,960 rows blocked by the valid-share gate (run recorded `blocked`, `seeded_fault = true`); mart unchanged; restored build PASS=84 and the mart matches the baseline checksum.
+
+Tests: `pytest` (non-integration) 167 passed, 54 deselected; `pytest -o addopts="" -m integration` 54 passed, including 7 new retention tests in a scratch schema (`retention_scratch`). The integration fixtures drop the local `raw`, `ref` and `ops` schemas, so run them only on a database you can rebuild.

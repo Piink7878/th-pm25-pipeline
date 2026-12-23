@@ -22,6 +22,9 @@ models:
     mart:
       +materialized: table
       +schema: mart
+vars:
+  reprocess_hours: 96
+
 flags:
   send_anonymous_usage_stats: false
 

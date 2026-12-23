@@ -1,6 +1,21 @@
 -- Typed, flagged station-hours (spec section 8), built on the hourly history values: pm25_raw here is a
 -- true one-hour reading. Flags never delete rows; is_valid = no flag set.
-with parsed as (
+-- Incremental: a run re-derives only hours >= W, where W = max(hour_utc) - reprocess_hours. It reads raw from
+-- W - 24 h so a stuck run that straddles W is counted whole. Revisions older than the window are not
+-- reflected (the sync re-fetches about 48 to 168 h). A backfill: dbt build --select clean_station_hour+
+-- --vars '{reprocess_hours: 1200}' (at most retention minus 24 h). A full refresh is destructive.
+{{ config(
+    materialized='incremental',
+    unique_key=['station_id', 'hour_utc'],
+    incremental_strategy='delete+insert',
+    full_refresh=false
+) }}
+
+with {% if is_incremental() %}window_bounds as (
+    select coalesce((select max(hour_utc) from {{ this }}), '-infinity'::timestamptz)
+        - interval '{{ var("reprocess_hours") }} hours' as w
+),
+{% endif %}parsed as (
     select
         s.station_id,
         s.hour_utc,
@@ -10,6 +25,9 @@ with parsed as (
         case when s.pm25_raw ~ '^\s*-?\d+(\.\d+)?\s*$' then s.pm25_raw::numeric end as raw_num,
         coalesce(btrim(s.pm25_raw) in (select token from {{ ref('sentinel_values') }}), false) as is_token
     from {{ ref('stg_air4thai_history_hour') }} as s
+    {% if is_incremental() %}
+    where s.hour_utc >= (select w from window_bounds) - interval '24 hours'
+    {% endif %}
 ),
 
 flagged as (
@@ -97,3 +115,6 @@ select
     flag_stuck,
     not (flag_negative_or_null or flag_sentinel or flag_out_of_range or flag_stuck) as is_valid
 from with_flags
+{% if is_incremental() %}
+where hour_utc >= (select w from window_bounds)
+{% endif %}
