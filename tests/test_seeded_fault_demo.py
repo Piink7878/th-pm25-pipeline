@@ -22,10 +22,10 @@ def test_refuse_reason_accepts_local_demo_dsn():
 
 
 def test_refuse_reason_refuses_dsn_without_explicit_host():
-    assert demo.refuse_reason("postgresql://pm25:pm25@:5433/pm25") == "no explicit host in DSN"
+    assert demo.refuse_reason("postgresql://u:p@:5433/pm25") == "no explicit host in DSN"
     assert demo.refuse_reason("dbname=pm25 port=5433 user=pm25") == "no explicit host in DSN"
 
 
 def test_refuse_reason_refuses_wrong_port_and_database():
-    assert demo.refuse_reason("postgresql://pm25:pm25@localhost:5432/pm25") == "port is not 5433"
-    assert demo.refuse_reason("postgresql://pm25:pm25@localhost:5433/other") == "database is not pm25"
+    assert demo.refuse_reason("postgresql://u:p@localhost:5432/pm25") == "port is not 5433"
+    assert demo.refuse_reason("postgresql://u:p@localhost:5433/other") == "database is not pm25"

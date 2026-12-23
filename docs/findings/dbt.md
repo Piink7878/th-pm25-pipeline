@@ -6,7 +6,7 @@ Date: 2026-12-23. The gate and the seeded-fault demo ran on the local database (
 
 Final build after the review fix round: `Done. PASS=58 WARN=0 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=58`
 (2 seeds, 6 table models, 2 view models, 17 data tests, 31 unit tests). The 17 data tests include the 3 gate tests `gate_valid_share_recent_days`, `gate_future_hours` and `gate_unmapped_station_share`.
-The review round added 8 unit tests (clean-layer value, sentinel, bounds and stuck cases; a staging `poll_id` tie-break) and an archive rule in `mart_status_matches_hours`.
+The review round added 8 unit tests (clean-layer value, sentinel, bounds and stuck cases; a staging precedence test (a later `ingested_at` beats a higher `poll_id`; the equal-timestamp tie-break itself is untested)) and an archive rule in `mart_status_matches_hours`.
 
 Mutation check of the archive rule: in a scratch edit, `null::int` for archive `hours_behind` was changed to `0::int` in `mart_province_day_candidate`. `dbt run --select mart_province_day_candidate` then `dbt test --select mart_status_matches_hours` returned `FAIL 31793` (every archive row). The model was restored with `git checkout`, rebuilt, and the test returned `PASS`.
 

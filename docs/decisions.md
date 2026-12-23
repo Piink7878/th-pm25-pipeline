@@ -98,7 +98,7 @@ Province-day status in `mart.mart_province_day`:
 - Archive: `archive` if any station contributes, otherwise `missing`.
 - `hours_behind` counts distinct valid UTC hours per province per BKK day, over `clean.clean_station_hour`.
 
-Gates (error severity). They guard `clean.mart_province_day_candidate` and everything downstream of it. A failing gate skips every downstream model: `mart_station_day`, the candidate and the published `mart_province_day` (the seeded-fault demo shows 3 models skipped).
+Gates (error severity). They guard `clean.mart_province_day_candidate` and everything downstream of it. The valid-share and future-hours gates read `clean_station_hour`, so a failure skips `mart_station_day`, the candidate and the published `mart_province_day` (the seeded-fault demo, which exercises the valid-share gate, shows 3 models skipped). The unmapped-share gate reads `dim_station`, so a failure skips only the candidate and `mart_province_day`.
 - Valid-share (`gate_valid_share_recent_days`) reads `clean_station_hour`: a BKK day from the last 3 days with >= 100 station-hours must be at least 50% valid.
 - Unmapped share (`gate_unmapped_station_share`) reads `dim_station`: more than 10% of non-mobile stations without a province fails.
 - Future hours (`gate_future_hours`) reads `clean_station_hour`: any station-hour more than 1 h after now fails.
