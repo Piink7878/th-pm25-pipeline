@@ -181,13 +181,13 @@ Local runs (counts and checksums; clean checksum = md5 of ordered clean rows; ma
 |---|---|---|
 | `dbt build --full-refresh` before the change (precondition) | pm25 | PASS=80 |
 | `dbt build --select clean_station_hour` after the change (20 unit tests: 16 existing with `is_incremental: false`, 4 incremental; 6 data tests; the model) | pm25 | PASS=27 |
-| Same selection with the bounded-read unit test added (21 unit tests) | pm25_test | PASS=28 |
+| Same selection with the window-boundary unit test added (21 unit tests; it pins W and the 96 h, it cannot pin the read bound, because once the lookback is 11 h or more the read filter cannot change a written flag; the EXPLAIN note above is the evidence that the read is bounded) | pm25_test | PASS=28 |
 | Full `dbt build`, run 1 (incremental) | pm25 | PASS=84, clean 2,920 rows, model `INSERT 0 2920 in 2.48s` (`scripts/run_dbt.py` log, not committed) |
 | Full `dbt build`, run 2 (incremental) | pm25 | PASS=84, clean 2,920 rows, model `INSERT 0 2920 in 2.51s`; clean and mart checksums identical to run 1 |
 | Raw history with hour before 2026-12-22 00:00 UTC deleted (1,240 rows, all in clean), full `dbt build` | pm25 | PASS=84, model inserted 1,680 rows in 169.6 s (see the EXPLAIN note above), clean 2,920 rows and same checksum, mart 32,105 rows and same checksum |
 | First full `dbt build` on `pm25_test` (30 days, 129,948 raw rows) | pm25_test | PASS=84, model created 129,948 rows in 2.98 s |
 
-Erosion check, as the brief defines it (M4, `pm25_test`): raw history OLDER than the window was deleted. W = max(clean.hour_utc) - 96 h = 2026-12-19 17:00 UTC. Deleted 112,294 raw history rows with hour before W, all present in clean (guarded delete). Raw history left: 17,654 rows (the hours at or after W). Then full incremental `dbt build`, PASS=84; the model inserted 17,654 rows (17.5 s). Result: clean 129,948 rows, checksum unchanged; mart 34,103 rows, checksum unchanged; old mart rows (`date_bkk < 2026-12-20`) 33,733 before and after, all present.
+Erosion check, as the brief defines it (M4, `pm25_test`; the synthetic data is random, so a stuck run straddling W was probably not exercised, and the unchanged checksum shows only that delete+insert leaves out-of-batch keys alone): raw history OLDER than the window was deleted. W = max(clean.hour_utc) - 96 h = 2026-12-19 17:00 UTC. Deleted 112,294 raw history rows with hour before W, all present in clean (guarded delete). Raw history left: 17,654 rows (the hours at or after W). Then full incremental `dbt build`, PASS=84; the model inserted 17,654 rows (17.5 s). Result: clean 129,948 rows, checksum unchanged; mart 34,103 rows, checksum unchanged; old mart rows (`date_bkk < 2026-12-20`) 33,733 before and after, all present.
 
 Seeded fault demo (`python scripts/seeded_fault_demo.py`, pm25): all steps PASS. Baseline mart 32,105 rows; seeded batch of 1,960 rows blocked by the valid-share gate (run recorded `blocked`, `seeded_fault = true`); mart unchanged; restored build PASS=84 and the mart matches the baseline checksum.
 

@@ -862,7 +862,7 @@ unit_tests:
         - {hour_utc: '2026-12-01 00:00:00+00', pm25: 20, is_valid: true}
         - {hour_utc: '2026-12-20 12:00:00+00', pm25: 25, is_valid: true}
 
-  - name: unit_clean_incremental_read_is_bounded
+  - name: unit_clean_incremental_window_boundary_inclusive
     model: clean_station_hour
     overrides:
       macros:

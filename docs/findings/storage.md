@@ -204,8 +204,8 @@ Totals (limit 250 MB = 50% of the 500 MB cap; mart and archive held at the 2-yea
 | 30 days | 6 months | 16.2 MB | 37.1 MB | 58.1 MB | 129.5 MB | 25.9% | PASS |
 | 30 days | 12 months | 16.2 MB | 37.1 MB | 116.3 MB | 187.6 MB | 37.5% | PASS |
 
-Clean growth horizon: clean is not bounded by raw retention. It adds 9.7 MB per month. The 250 MB limit is reached after about 12.9 months with 60-day retention and about 18.4 months with 30-day retention.
+Clean growth horizon: clean is not bounded by raw retention. It adds 9.7 MB per month. The 250 MB limit is reached after about 12.9 months with 60-day retention and about 18.5 months with 30-day retention.
 
 What the numbers show: gate (d) passes at 12 months with the 60-day retention now in the workflow, but only narrowly (48.2%). No scenario fails at 12 months. Clean growth is what consumes the headroom; the limit is about 13 months out at 60 days. The levers, not chosen (user decision): bound clean by retention, narrow the clean columns, or change archive scope.
 
-Caveats: per-row costs are local measurements on synthetic values (history and clean have the real shapes; live is a trimmed synthetic shape). Dead tuples from deletes and autovacuum are not simulated, so steady-state size may be higher. Supabase catalogs and extensions beyond the baseline are not measured. Mart and archive are held at 2 years for all horizons: mart grows, so the 12-month totals are slightly low.
+Caveats: the projection leaves out raw.air4thai_history_revision, raw.air4thai_revision and the raw rows kept forever for late first arrivals (see dbt.md); they are probably small but the 60-day headroom is only about 9 MB. Per-row costs are local measurements on synthetic values (history and clean have the real shapes; live is a trimmed synthetic shape). Dead tuples from deletes and autovacuum are not simulated, so steady-state size may be higher. Supabase catalogs and extensions beyond the baseline are not measured. Mart and archive are held at 2 years for all horizons: mart grows, so the 12-month totals are slightly low.
