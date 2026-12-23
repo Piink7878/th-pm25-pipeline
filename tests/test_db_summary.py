@@ -11,6 +11,8 @@ def test_db_summary_prints_aggregates_only(migrated_db, capsys):
     for label in (
         "raw.air4thai_station_hour rows:",
         "raw.air4thai_revision rows:",
+        "raw.air4thai_history_hour rows:",
+        "raw.air4thai_history_revision rows:",
         "raw.archive_station_day rows:",
         "ref.station rows:",
         "air4thai hour_utc min:",

@@ -46,7 +46,8 @@ def parse_history(payload: dict, station_id: str, now: datetime) -> ParsedHistor
     for sid, rows in rows_by_station:
         got = sid.strip().lower() if isinstance(sid, str) else ""
         if got != want:
-            parsed.rejected["station_mismatch"] = sum(len(r) for _, r in rows_by_station)
+            # an empty data list still counts once, so the mismatch leaves a trace
+            parsed.rejected["station_mismatch"] = sum(len(r) for _, r in rows_by_station) or 1
             return parsed
 
     limit = now + timedelta(hours=1)

@@ -16,6 +16,8 @@ from src.target import add_target_argument, connect_target  # noqa: E402
 COUNT_TABLES = (
     "raw.air4thai_station_hour",
     "raw.air4thai_revision",
+    "raw.air4thai_history_hour",
+    "raw.air4thai_history_revision",
     "raw.archive_station_day",
     "ref.station",
 )

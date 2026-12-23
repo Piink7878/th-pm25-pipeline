@@ -8,8 +8,10 @@ NOW = datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc)
 
 
 def _payload(rows, station_id="XX1t"):
+    # the real station object also carries a "summary" sibling whose PM25 is a dict, not a reading
     return {"result": "success", "error": None,
-            "stations": [{"stationID": station_id, "data": rows}]}
+            "stations": [{"stationID": station_id, "data": rows,
+                          "summary": {"PM25": {"min": 1.0, "max": 2.0, "avg": 1.5}}}]}
 
 
 def _row(label, value=17.3):
@@ -84,3 +86,15 @@ def test_payload_keeps_value_as_received():
     assert values[datetime(2026, 12, 22, 3, tzinfo=timezone.utc)] == "23.9"
     assert values[datetime(2026, 12, 22, 4, tzinfo=timezone.utc)] == 17
     assert all(set(h.payload) == {"pm25"} for h in parsed.hours)
+
+
+def test_summary_object_is_never_parsed_as_a_row():
+    parsed = parse_history(_payload([]), "XX1t", NOW)
+    assert parsed.hours == []
+    assert sum(parsed.rejected.values()) == 0
+
+
+def test_station_mismatch_with_empty_data_counts_one_rejection():
+    parsed = parse_history(_payload([], station_id="OTHER"), "XX1t", NOW)
+    assert parsed.hours == []
+    assert parsed.rejected["station_mismatch"] == 1

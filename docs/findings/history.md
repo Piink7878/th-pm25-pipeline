@@ -62,3 +62,10 @@ Measured, not operational: 60 days returned complete for ONE station in ONE requ
 - Dispatch token expires 2027-03-23.
 - Pinned intermediates expire 2027-03-12.
 - Archive daily mean against the 00..23 label window: unverified.
+
+## Sync run, local target (Part 4, Task 3)
+
+- Command: `python -m src.ingest.history --target local --hours 72` (the one approved real run; default cap 250, delay 0.5 s, sequential).
+- Result: `ok`, 171 requests (171 non-mobile stations), 0 failed, 0 conflicting, 0 rejected, cap not hit.
+- Rows: 16,416 inserted into `raw.air4thai_history_hour`, 0 existing, 0 revisions. Elapsed 200 s (`ops.history_sync_log`, sync_id 1, status `ok`, mode `window`, trigger empty: local run).
+- Local raw counts after the run: history hour 16,416; history revision 0.

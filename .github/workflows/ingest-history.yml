@@ -1,0 +1,62 @@
+name: ingest-history
+
+on:
+  schedule:
+    - cron: '17 5,17 * * *'
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: 'Window in hours (1..744), or empty for auto'
+        required: false
+        default: ''
+      since:
+        description: 'Backfill from this Bangkok date (YYYY-MM-DD), or empty'
+        required: false
+        default: ''
+
+concurrency:
+  group: ingest-history
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Apply migrations to Supabase (prints file names only)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: python -m src.migrate --target supabase
+
+      - name: Sync the history service into Supabase (prints counts only)
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          MIN_GAP_HOURS: ${{ github.event_name == 'schedule' && 5 || 0 }}
+          INPUT_HOURS: ${{ inputs.hours }}
+          INPUT_SINCE: ${{ inputs.since }}
+        run: |
+          args=(--target supabase --min-gap-hours "$MIN_GAP_HOURS")
+          if [ -n "$INPUT_HOURS" ]; then args+=(--hours "$INPUT_HOURS"); fi
+          if [ -n "$INPUT_SINCE" ]; then args+=(--since "$INPUT_SINCE"); fi
+          python -m src.ingest.history "${args[@]}"
+
+      - name: Summarise the database (aggregates only)
+        if: always()
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: python scripts/db_summary.py --target supabase
