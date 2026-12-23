@@ -12,8 +12,8 @@ Counts and run IDs only. All times UTC unless marked BKK. Queries are in `sql/qu
 
 - Live cutover (ingest): `ingest-live-dispatch` (`7,37 * * * *`) is live. Its first pg_cron slot was 13:37:00 UTC on 2026-12-23 with a 1 s delay. From that slot on, live polls on `:07/:37` are pg_cron-dispatched. Its command is not copied here.
 - Actions run ID of that first pg_cron dispatch: PENDING (controller records it).
-- Cutover PENDING: `ingest-history-dispatch` (`17 2,14 * * *`), created by the user with the template below. Its cutover time is recorded in `docs/decisions.md` when it fires.
-- Cutover PENDING: `dbt-build-dispatch` (`30 3 * * *`), created by the user with the template below. Its cutover time is recorded in `docs/decisions.md` when it fires.
+- Cutover PENDING: `ingest-history-dispatch` (`17 2,14 * * *`), to be created by the user with the template below. Its cutover time is recorded in `docs/decisions.md` when it fires.
+- Cutover PENDING: `dbt-build-dispatch` (`30 3 * * *`), to be created by the user with the template below. Its cutover time is recorded in `docs/decisions.md` when it fires.
 
 ### Scheduling order (why the times are what they are)
 
