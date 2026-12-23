@@ -67,7 +67,7 @@ G2 (idempotent loads) holds for raw within the 60-day raw window. A day or month
 ## Hourly vs 24-hour rolling (verdict)
 **Verdict: the live `value` is a 24-hour rolling mean, not an hourly reading.** Evidence (counts only; the investigation scripts are outside the repo, `recon_live_vs_history` is the reproducible re-run, `docs/findings/history.md`):
 - 125 of 175 live values equal the mean of the history hours T-23..T within 0.05; 174 of 175 within 0.5.
-- The one-hour history value matches 0 of 175.
+- The one-hour history value matches 0 of 175 within 0.05 (3 of 175 within 0.5); the mean of T-24..T-1 matches 105 of 175 within 0.5.
 - The PM2.5 AQI equals the 2566 AQI formula applied to the value for 180 of 180 stations.
 - PCD announcement 2566 (Royal Gazette, 3 Jul 2566), ข้อ 4: the PM2.5 AQI input is the continuous 24-hour average, rounded to 1 decimal.
 
