@@ -64,7 +64,7 @@ Method: for each station, consecutive valid readings (numeric, not `-1`) ordered
 
 Answer: **inconclusive, recheck after 24 hours of data.** The sample is 181 stations over 2 polls, with only 39 one-hour pairs. A 24-hour rolling mean also changes slowly from hour to hour, so these numbers do not separate the two cases. Part 3's stuck rule and station-day means assume hourly readings; that assumption is unverified until the recheck. The web label check was NOT done.
 
-Gate for Part 3: the stuck rule and station-day means must not be treated as validated until this is resolved. Recheck after at least 24 hours of collection, for stations with consecutive hours: (a) compare the share of consecutive-hour pairs with identical values and the hour-to-hour variance with the same measures on the archive daily means; (b) check the Air4Thai site page or label for the field, to see whether `pm25` is hourly or 24-hour rolling. Keep the answer 'inconclusive' until both are done.
+Gate for Part 3: superseded (Part 4). Verdict: the live `value` is a 24-hour rolling mean; see `docs/decisions.md`, 'Hourly vs 24-hour rolling (verdict)'. The answer and the gate above are kept as history of the investigation.
 
 ## Step 2 exit check: re-run changes nothing
 

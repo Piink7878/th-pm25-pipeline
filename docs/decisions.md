@@ -64,8 +64,14 @@ G2 (idempotent loads) holds for raw within the 60-day raw window. A day or month
 ## TLS
 `sslmode=require` is accepted for Supabase: `src/db.py` sets it for remote hosts without an explicit sslmode. `verify-full` is planned for Part 4.
 
-## Hourly vs 24-hour rolling (answer)
-Inconclusive. Exactly 1 hour apart: 39 pairs, 3 identical (7.7%), median absolute change 0.5, correlation 0.996. Any gap: 157 pairs, 8 identical, median absolute change 0.5, correlation 0.993. GATE for Part 3: the stuck rule and station-day means must not be treated as validated until this is resolved. Recheck after at least 24 hours of collection, for stations with consecutive hours: (a) compare the share of consecutive-hour pairs with identical values and the hour-to-hour variance with the same measures on the archive daily means; (b) check the Air4Thai site page or label for the field. Keep the answer 'inconclusive' until both are done.
+## Hourly vs 24-hour rolling (verdict)
+**Verdict: the live `value` is a 24-hour rolling mean, not an hourly reading.** Evidence (counts only; the investigation scripts are outside the repo, `recon_live_vs_history` is the reproducible re-run, `docs/findings/history.md`):
+- 125 of 175 live values equal the mean of the history hours T-23..T within 0.05; 174 of 175 within 0.5.
+- The one-hour history value matches 0 of 175.
+- The PM2.5 AQI equals the 2566 AQI formula applied to the value for 180 of 180 stations.
+- PCD announcement 2566 (Royal Gazette, 3 Jul 2566), ข้อ 4: the PM2.5 AQI input is the continuous 24-hour average, rounded to 1 decimal.
+
+Why the old criterion was wrong: "identical consecutive pairs below 10% means hourly" cannot separate the two. A 1-decimal rolling mean has about 8.9% identical consecutive pairs, so it passes the 10% bar. The criterion is replaced by the reconciliation: `recon_live_vs_history` (each live value against the mean of the station's valid history hours T-23..T), with the warn test `recon_agreement_rate` (warns below 90% agreement with at least 100 comparable rows). Re-run with `dbt build --select recon_live_vs_history recon_agreement_rate`.
 
 ## Certificate expiry (PENDING)
 The Air4Thai leaf certificate expires 2026-12-29 07:32 UTC. The outcome is not recorded yet. The user-approved rule: check daily; if it lapses, polls fail cleanly, the gap is reported, verification is never disabled, and the bundle is refreshed if the chain changes. About 48 failure emails per day are expected.
@@ -76,7 +82,7 @@ The Air4Thai leaf certificate expires 2026-12-29 07:32 UTC. The outcome is not r
 - Province canonicalisation seed.
 - MOBILE stations via `ref.station.station_type`.
 
-Gate criterion (written before the recheck): the PM2.5 field is treated as an hourly reading only if, after at least 24 h of collection, the share of consecutive-hour pairs with an identical value is below 10% for stations reporting 24 consecutive hours and the median absolute hour-to-hour change is clearly larger than that of a 24 h rolling mean computed from the same rows; otherwise Part 3 flags/stuck rules and station-day means are re-scoped.
+Gate criterion (superseded): the identical-pair test above is not a valid test of hourly versus rolling values; the reconciliation in the verdict section replaces it.
 
 # Part 3: results and decisions
 
@@ -90,7 +96,7 @@ Evidence and queries: `docs/findings/dbt.md`. Aggregates only; run IDs are GitHu
 - Mart: `mart_province_day` holds 31,793 archive rows and 74 live rows (74 provinces, one day, all `missing`). `mart_station_day` is empty (0 rows): no station-day has 12 valid hours yet.
 - Source freshness of `raw.air4thai_station_hour`: PASS (warn after 3 h, error after 12 h).
 - The gate did not trip on real data. Its tests (`gate_valid_share_recent_days`, `gate_unmapped_station_share`, `gate_future_hours`) all passed.
-- Hourly vs 24-hour rolling: **inconclusive.** The Part 2 criterion needs 24 consecutive hours per station. The longest run here is 4 hours, so the criterion cannot be evaluated. Stuck rule and station-day means stay unvalidated until it can be.
+- Hourly vs 24-hour rolling: **resolved (verdict, see Part 4): the live `value` is a 24-hour rolling mean.** The hourly values now come from the history service.
 
 ## Status thresholds (as built)
 Province-day status in `mart.mart_province_day`:
@@ -109,7 +115,7 @@ Gates (error severity). They guard `clean.mart_province_day_candidate` and every
 `stg_air4thai_station_hour` takes, per (station, hour), the row with the latest `ingested_at` (then highest `poll_id`) across the first payload (`raw.air4thai_station_hour`) and the later payloads (`raw.air4thai_revision`). `n_versions` counts the payloads. This supersedes "first payload kept" as the decision for clean output; the raw tables are unchanged.
 
 ## MOBILE exclusion
-Stations with `station_type = 'MOBILE'` (10 of 181 live stations) are excluded from the province mapping, the mart, and the unmapped-share gate. Their hourly rows stay in `clean.clean_station_hour`; `clean.dim_station` carries `is_mobile`.
+Stations with `station_type = 'MOBILE'` (10 of 181 live stations) are excluded from the province mapping and the mart. History is never requested for them (Part 4), so they have no hourly rows in `clean.clean_station_hour`; `clean.dim_station` carries `is_mobile`.
 
 ## Archive precedence and the 2025 hole
 - A province-day with any archive row takes its archive value, and live rows for that day are dropped from the mart.
@@ -120,8 +126,8 @@ Stations with `station_type = 'MOBILE'` (10 of 181 live stations) are excluded f
 - `dbt/seeds/province_alias.csv` (75 rows) maps `label_key` to `province`. The label key is the last segment of the live feed's `areaEN`, whitespace collapsed and case-folded (Part 1 decision). The label-to-province pairs come from the live feed, not from an external source. Every live non-mobile station maps (0 unmapped).
 - `dbt/seeds/sentinel_values.csv`: the sentinel values are `-1`, `999` and `-` (`token` is the file's CSV header, not a value). These are flagged `sentinel`.
 
-## Part 3 is provisional
-Part 3 proceeds PROVISIONALLY on the hourly-reading assumption (each `pm25` value is one hour's reading, not a 24-hour rolling value). The hourly-vs-24-hour check is inconclusive: it needs 24 consecutive hours per station, and the cron gap (see Part 4) means no station has them yet. Re-check trigger: 24 consecutive hours per station. If the check fails, the stuck rule and the station-day means are re-scoped.
+## Part 3 is resolved
+Part 3 no longer proceeds on the hourly-reading assumption. The question is settled by the verdict above (the live value is a 24-hour rolling mean), and the stuck rule and station-day means run on true one-hour values from the history service (`raw.air4thai_history_hour`).
 
 ## Known limits
 - `day_closed` means the calendar BKK day has ended. It does not mean the data are final: late hours or revisions can still arrive.
@@ -141,4 +147,22 @@ Part 3 proceeds PROVISIONALLY on the hourly-reading assumption (each `pm25` valu
 - **`ops.dbt_run` metrics:** one row per build with status, counts and failed-test IDs. A seeded-fault row is local evidence only.
 - **Stale poll rows:** a `running` poll row older than 10 minutes counts as failed.
 - **TLS:** `verify-full` for Supabase is planned for Part 4 (`sslmode=require` is used now, see `docs/findings/dbt.md`).
-- **Stuck and station-day validation:** the hourly vs 24-hour check is still open (see above).
+- **Stuck and station-day validation:** resolved by the hourly history source (Part 4). The live value is only a cross-check (`recon_live_vs_history`).
+
+# Part 4 results and decisions
+
+Evidence and queries: `docs/findings/history.md`, `docs/findings/dbt.md`; scheduling evidence in `docs/findings/scheduling.md` (Task 6). Counts only.
+
+## Part 4 decisions (the reviewer should attack these)
+1. History raw follows the live rule: first payload wins; a later different payload goes to `raw.air4thai_history_revision`; staging takes the latest `ingested_at`. Re-fetching overlapping windows is the only way to see PCD revise an hour. Cost if wrong: the revision table fills (bounded by 60-day retention).
+2. Own `ops.history_sync_log`, not extra rows in `ops.poll_log`, because `poll_log` feeds the live freshness check and the 48-slot hit rate. `poll_log` only gains `trigger`. Cost: two log tables.
+3. Hours with live data but no history are not materialised in `clean_station_hour` (no value, never valid). They are counted per day as `live_only_station_hours` in `mart_source_coverage_day`, with the warn test `warn_live_only_share`. No per-station-hour flag.
+4. The mart spine starts at the first day in `clean_station_hour` (`collection_start`), so a history backfill fills the 2026 hole. Back-filled days older than the history's reliable depth show `missing` or `partial`, which is true.
+5. Cadence: history sync at 02:17 and 14:17 UTC (about 170 requests each, cap 250); daily build 03:30 UTC; live ingest unchanged (`7,37`). Recovery bound: history re-creates an hour only inside the sync window (`max(48, hours since the last ok sync + 24)`, capped at 144 h, one request per station); beyond 6 days without a successful sync, hours need a manual `--since`. `dbt-build` has a GitHub `schedule` backstop (`30 9 * * *`). An expired token (2027-03-23) kills all pg_cron jobs at once; the GitHub backstops are then the only trigger, and the measured GitHub cron is poor. Freshness is checked only inside the build; a dead build has no in-band detector (open item).
+6. `clean_station_hour` becomes incremental and is never full-refreshed (`reprocess_hours` = 96; backfills widen the window with a var). Why: 60-day raw retention plus a full-refresh clean would silently delete old days from the mart. Retention deletes history raw only when it is already in clean; live raw is deleted by age only. Storage figures are estimates until measured in Task 7 (gate d: 250 MB).
+7. `recon` is a warn, not a gate: agreement within 0.5, evidence baseline 174 of 175, warn below 0.90 with at least 100 comparable rows. It checks a source relationship, not mart validity; a gate would block the mart whenever PCD changes its smoothing.
+8. Freshness thresholds: live poll warn 75 min, error 6 h (`ops.poll_log`, successful rows); history sync warn 18 h, error 36 h; raw live hour keeps 3 h / 12 h. Freshness runs before the build and its outcome is stored in `ops.dbt_run.freshness`; an `error` fails the job after the recording.
+9. If history terms are refused: stop syncing. The fallback is option A2 of the investigation (station-day = live value labelled 23:00 BKK), a separate small plan. The live collector stays as insurance and as the reconciliation reference.
+
+## Open item: history service terms and rate limits
+Unknown. PCD was asked only informally. The requests use a generic User-Agent and are sequential, delayed and capped; that is not a licence to use the service. Not closed by assertion: it stays open until the terms are stated by PCD or the publisher, and Part 5 serving stays blocked.

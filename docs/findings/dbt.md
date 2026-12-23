@@ -117,8 +117,8 @@ dbt-core 1.12.8 and dbt-postgres 1.11.0 (`requirements-dbt.txt`; the same versio
 
 There is one row. Seeded-fault rows exist only in the local demo database (runs 3, 5, 7 in the local table above). None are on Supabase (`seeded_fault_rows = 0`).
 
-### Hourly vs 24-hour rolling (Part 2 recheck)
-Result: **inconclusive; the gate criterion cannot be evaluated yet.** Part 3 proceeds provisionally on the hourly-reading assumption; see `docs/decisions.md`, "Part 3 is provisional", for the re-check trigger. The criterion (Part 2 in `docs/decisions.md`) needs stations that report 24 consecutive hours; the longest run here is 4 hours and 0 stations qualify. The first clause is not applicable on the data available. The identical-pair share on 1-hour pairs is 9 of 190 (4.7%), below the 10% bar, but that clause is for 24-hour stations, so the pooled number does not pass the gate. The median change against a 24-hour rolling mean cannot be computed. The stuck rule and station-day means therefore stay unvalidated. Part 2's measure was 3 identical out of 39 one-hour pairs; the pool has grown to 9 out of 190.
+### Hourly vs 24-hour rolling (verdict, Part 4)
+Verdict: the live `value` is a 24-hour rolling mean (`docs/decisions.md`, verdict section). The Part 2 identical-pair criterion is superseded: a 1-decimal rolling mean has about 8.9% identical consecutive pairs, so it passes the 10% bar. Reconciliation: `recon_live_vs_history` with the warn test `recon_agreement_rate`.
 
 ### Stale station timestamps
 21 station-hours are dated before the first collection day (23 Dec BKK, the first day of `ingested_at` in staging): 6 on 11 Nov to 21 Dec BKK (oldest 11 Nov, 1 row each on 11 Nov, 18 Nov, 19 Dec, 20 Dec; 2 on 21 Dec) and 15 on 22 Dec BKK. They reach no mart row, because the live spine starts on 23 Dec. This matches the note in `docs/findings/ingest.md`: the feed's timestamp can be days old. Verified by one read-only aggregate query on 2026-12-23.
@@ -128,4 +128,29 @@ Result: **inconclusive; the gate criterion cannot be evaluated yet.** Part 3 pro
 - The ingest cron (`7,37 * * * *` in `.github/workflows/ingest-live.yml`, workflow active on master) has produced 0 scheduled events. All four ingest runs are `workflow_dispatch`: 51154244678 (2026-12-22 19:52 UTC), 51170010395 (21:07), 51179824132 (21:54), 51193818185 (23:06).
 - `dbt-build` is manual by design (`workflow_dispatch` only). This is separate from the cron gap.
 - Why the live mart is all `missing`: see the Mart bullet above. Four polls cannot give 12 valid hours on one BKK day.
-- What happens next: a manual `dbt-build` tomorrow without a working cron publishes 23 Dec as a closed `missing` day (`day_closed` true). It looks the same as a feed outage. The freshness check (error after 12 h) fails the job, but that outcome is not stored in `ops.dbt_run`; it is visible only in the Actions log.
+- What changed in Part 4: 23 Dec is no longer a feed-outage gap when the history sync has run. Local database counts (not Supabase, not yet measured): 4,104 history station-hours on 23 Dec, 166 with live rows as well, 62 complete and 12 partial province-days, none missing (table below). The live cron still needs its own check (Task 6).
+
+## Part 4 province-day status and source coverage (local, counts only)
+Local database after `python scripts/run_dbt.py --target local -- build` (PASS=80 WARN=0 ERROR=0 SKIP=0 TOTAL=80, including the three coverage unit tests and the `warn_live_only_share` warn test, which did not fire). Spine: `collection_start` 2026-12-20 onward, through today (2026-12-24).
+
+Province-days per status (`mart.mart_province_day`):
+
+| BKK day | complete | partial | missing |
+|---|---|---|---|
+| 2026-12-20 | 72 | 1 | 1 |
+| 2026-12-21 | 70 | 3 | 1 |
+| 2026-12-22 | 72 | 0 | 2 |
+| 2026-12-23 | 62 | 12 | 0 |
+| 2026-12-24 | 0 | 0 | 74 |
+
+Coverage rows (`mart.mart_source_coverage_day`, MOBILE excluded; `expected_polls` = 48 on every row):
+
+| BKK day | live | history | both | history_only | live_only | ok_polls |
+|---|---|---|---|---|---|---|
+| 2026-12-20 | 1 | 4104 | 1 | 4103 | 0 | 0 |
+| 2026-12-21 | 2 | 4104 | 2 | 4102 | 0 | 0 |
+| 2026-12-22 | 0 | 4104 | 0 | 4104 | 0 | 0 |
+| 2026-12-23 | 166 | 4104 | 166 | 3938 | 0 | 1 |
+| 2026-12-24 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+Valid station-hours on 2026-12-20..24 in `clean.clean_station_hour`: 15,646. 2026-12-24 is the current day, so its zero rows show no data yet, not an outage.

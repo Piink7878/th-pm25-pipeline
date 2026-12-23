@@ -21,3 +21,7 @@ sources:
     schema: ref
     tables:
       - name: station
+  - name: ops
+    schema: ops
+    tables:
+      - name: poll_log

@@ -20,6 +20,13 @@ models:
           - accepted_values:
               arguments:
                 values: ['complete', 'partial', 'missing', 'archive']
+  - name: mart_source_coverage_day
+    description: Per BKK day, station-hours by source (live feed, history service, both, one only). Bounded by raw retention; MOBILE excluded.
+    columns:
+      - name: date_bkk
+        data_tests:
+          - not_null
+          - unique
 
 unit_tests:
   - name: unit_status_boundaries
@@ -346,3 +353,85 @@ unit_tests:
     expect:
       rows:
         - {province: 'Prov H', date_bkk: '2026-12-22', source: 'live', pm25_mean: '40.0000000000000000', stations_used: 1, hours_behind: 13, status: 'partial'}
+
+  - name: unit_coverage_counts_live_only_and_history_only
+    description: Three station-hours - both sources (S1; the history id is lower-case s1), live only (S2), history only (S3) - give one of each count.
+    model: mart_source_coverage_day
+    overrides:
+      macros:
+        bkk_today: "'2026-12-22'::date"
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_24h_rolling_raw: '20'}
+          - {station_id: 'S2', hour_utc: '2026-12-21 18:00:00+00', date_bkk: '2026-12-22', pm25_24h_rolling_raw: '20'}
+      - input: ref('stg_air4thai_history_hour')
+        rows:
+          - {station_id: 's1', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '20'}
+          - {station_id: 's3', hour_utc: '2026-12-21 19:00:00+00', date_bkk: '2026-12-22', pm25_raw: '21'}
+      - input: ref('collection_start')
+        rows:
+          - {first_day: '2026-12-22'}
+      - input: source('ops', 'poll_log')
+        rows: []
+      - input: ref('dim_station')
+        rows:
+          - {station_id: 'S1', is_mobile: false}
+          - {station_id: 'S2', is_mobile: false}
+          - {station_id: 'S3', is_mobile: false}
+    expect:
+      rows:
+        - {date_bkk: '2026-12-22', live_station_hours: 2, history_station_hours: 2, both_station_hours: 1, history_only_station_hours: 1, live_only_station_hours: 1, ok_polls: 0, expected_polls: 48}
+
+  - name: unit_coverage_ok_polls_by_bkk_date
+    description: A poll at 2026-12-22 17:30 UTC is 00:30 on the 23rd (BKK) and counts there; 16:30 UTC is 23:30 on the 22nd; a failed poll is not counted.
+    model: mart_source_coverage_day
+    overrides:
+      macros:
+        bkk_today: "'2026-12-23'::date"
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows: []
+      - input: ref('stg_air4thai_history_hour')
+        rows: []
+      - input: ref('collection_start')
+        rows:
+          - {first_day: '2026-12-22'}
+      - input: source('ops', 'poll_log')
+        rows:
+          - {started_at: '2026-12-22 16:30:00+00', status: 'ok'}
+          - {started_at: '2026-12-22 17:30:00+00', status: 'ok'}
+          - {started_at: '2026-12-22 17:45:00+00', status: 'failed'}
+      - input: ref('dim_station')
+        rows: []
+    expect:
+      rows:
+        - {date_bkk: '2026-12-22', ok_polls: 1, expected_polls: 48}
+        - {date_bkk: '2026-12-23', ok_polls: 1, expected_polls: 48}
+
+  - name: unit_coverage_excludes_mobile_stations
+    description: A MOBILE station (M1, live and history rows) adds nothing; FIXED station S1 adds one live hour.
+    model: mart_source_coverage_day
+    overrides:
+      macros:
+        bkk_today: "'2026-12-22'::date"
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'M1', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_24h_rolling_raw: '20'}
+          - {station_id: 'S1', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_24h_rolling_raw: '20'}
+      - input: ref('stg_air4thai_history_hour')
+        rows:
+          - {station_id: 'm1', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '20'}
+      - input: ref('collection_start')
+        rows:
+          - {first_day: '2026-12-22'}
+      - input: source('ops', 'poll_log')
+        rows: []
+      - input: ref('dim_station')
+        rows:
+          - {station_id: 'M1', is_mobile: true}
+          - {station_id: 'S1', is_mobile: false}
+    expect:
+      rows:
+        - {date_bkk: '2026-12-22', live_station_hours: 1, history_station_hours: 0, both_station_hours: 0, history_only_station_hours: 0, live_only_station_hours: 1}
