@@ -18,8 +18,9 @@ def _guard(host, hostaddr, port, dbname, in_ci) -> str | None:
     # 5432 is another project's database on this machine; CI's service container uses it
     if str(port) == "5432" and not in_ci:
         return "port 5432 is another project's database"
-    if dbname != "pm25":
-        return "database is not pm25"
+    # pm25_test: the separate scratch database for integration runs (never the shared pm25 one)
+    if dbname not in {"pm25", "pm25_test"}:
+        return "database is not pm25 or pm25_test"
     return None
 
 

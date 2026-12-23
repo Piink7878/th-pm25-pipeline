@@ -125,3 +125,26 @@ def test_retention_missing_clean_table_fails_and_deletes_nothing(clean):
         apply_retention(clean, 60, execute=True, clean_relation="retention_scratch.no_such_table")
 
     assert _count(clean, "raw.air4thai_station_hour") == 1
+
+
+def test_retention_matches_mixed_case_raw_ids_to_lower_case_clean(clean):
+    # raw keeps the id as received; clean holds the lower-cased id (the join rule is lower() on both sides)
+    _history(clean, "air4thai_history_hour", "S1", OLD)
+    _history(clean, "air4thai_history_revision", "S1", OLD)
+    _clean(clean, "s1", OLD)
+
+    counts = apply_retention(clean, 60, execute=True, clean_relation=SCRATCH_CLEAN)
+
+    assert counts["history_hour"] == 1
+    assert counts["history_revision"] == 1
+    assert _count(clean, "raw.air4thai_history_hour") == 0
+    assert _count(clean, "raw.air4thai_history_revision") == 0
+
+
+def test_retention_keeps_history_revision_rows_missing_from_clean(clean):
+    _history(clean, "air4thai_history_revision", "s1", OLD)  # old revision, key not in clean
+
+    counts = apply_retention(clean, 60, execute=True, clean_relation=SCRATCH_CLEAN)
+
+    assert counts["history_revision"] == 0
+    assert _count(clean, "raw.air4thai_history_revision") == 1

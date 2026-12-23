@@ -285,5 +285,90 @@ def design_main():
     scenario("12 months, 60-day retention, clean full", raw_bpr, min(h12, ret60), clean_f, h12)
 
 
+
+USER_SCHEMAS = ("raw", "ref", "ops", "clean", "mart")
+
+
+def copy_real(cur, src, name, pk):
+    """Copy a real table (no indexes) into the scratch schema; optional PK like the real raw history table."""
+    cur.execute(f"create table {SCHEMA}.{name} as select * from {src}")
+    if pk:
+        cur.execute(f"alter table {SCHEMA}.{name} add primary key (station_id, hour_utc)")
+    cur.execute(f"vacuum analyze {SCHEMA}.{name}")
+    return sizes(cur, name)
+
+
+def retention_main():
+    """Task 7 projection: history raw and live raw under retention, clean at its real bytes per row, archive once."""
+    stations = load_stations()
+    rng = random.Random(10)
+    with connect() as conn:
+        conn.autocommit = True
+        cur = conn.cursor()
+        try:
+            db_b = int(cur.execute("select pg_database_size(current_database())").fetchone()[0])
+            user_b = int(cur.execute(
+                "select coalesce(sum(pg_total_relation_size(c.oid)), 0) from pg_class c "
+                "join pg_namespace n on n.oid = c.relnamespace "
+                f"where n.nspname in {USER_SCHEMAS} and c.relkind in ('r', 'p', 'm')"
+            ).fetchone()[0])
+            # baseline = everything that is not a user schema table (catalogs, extensions, other schemas)
+            base_b = db_b - user_b
+            fresh_schema(cur)
+            hist = copy_real(cur, "raw.air4thai_history_hour", "hist_copy", pk=True)
+            clean = copy_real(cur, "clean.clean_station_hour", "clean_copy", pk=False)
+            trim = lambda st, hour: (st["stationID"], hour, trimmed_payload(rng, st["stationID"], hour), INGESTED)
+            load_hourly(cur, stations, "live_trim", RAW_COLS, trim, indexed=True)
+            cur.execute("vacuum analyze " + SCHEMA + ".live_trim")
+            live = sizes(cur, "live_trim")
+            load_mart(cur, random.Random(3), MART_DAYS_2Y)
+            cur.execute(f"vacuum analyze {SCHEMA}.mart")
+            mart = sizes(cur, "mart")
+            cur.execute(f"create table {SCHEMA}.arch_sd (station_code text not null, date_bkk date not null, pm25 numeric(6,2), flags smallint)")
+            cur.execute(f"create unique index arch_sd_uq on {SCHEMA}.arch_sd (station_code, date_bkk)")
+            with cur.copy(f"copy {SCHEMA}.arch_sd (station_code, date_bkk, pm25, flags) from stdin") as cp:
+                for c in range(ARCHIVE_CODES):
+                    for d in range(ARCHIVE_DAYS_2Y):
+                        cp.write_row((f"A{c:02d}", BKK_START + dt.timedelta(days=d), round(rng.uniform(0, 120), 2), 0))
+            cur.execute(f"vacuum analyze {SCHEMA}.arch_sd")
+            arch = sizes(cur, "arch_sd")
+        finally:
+            cur.execute(f"drop schema if exists {SCHEMA} cascade")
+
+    mb = lambda b: b / 1e6
+    print(f"measured: history raw {hist['rows']} rows, {hist['per_row']:.1f} B per row (with PK index)")
+    print(f"measured: live raw (trimmed shape) {live['rows']} rows, {live['per_row']:.1f} B per row (with index)")
+    print(f"measured: clean {clean['rows']} rows, {clean['per_row']:.1f} B per row (real model table, no key index)")
+    print(f"mart 2 yr {mb(mart['per_row'] * PROVINCES * MART_DAYS_2Y):.2f} MB; archive station-day 2 yr {mb(arch['per_row'] * ARCHIVE_CODES * ARCHIVE_DAYS_2Y):.2f} MB")
+    print(f"baseline {mb(base_b):.2f} MB = database size {mb(db_b):.2f} MB minus user schema tables {mb(user_b):.2f} MB (contains no user data)")
+    mart_b = mart["per_row"] * PROVINCES * MART_DAYS_2Y
+    arch_b = arch["per_row"] * ARCHIVE_CODES * ARCHIVE_DAYS_2Y
+    per_month_clean = clean["per_row"] * STATIONS_PER_HOUR * 24 * 30.4
+    for ret_days in (60, 30):
+        for label, hours in (("6 months", LIVE_HORIZONS_H["6 months"]), ("12 months", LIVE_HORIZONS_H["12 months"])):
+            raw_rows = STATIONS_PER_HOUR * min(hours, ret_days * 24)
+            parts = {
+                "history raw": hist["per_row"] * raw_rows,
+                "live raw": live["per_row"] * raw_rows,
+                "clean": clean["per_row"] * STATIONS_PER_HOUR * hours,
+                "mart": mart_b,
+                "archive": arch_b,
+                "baseline": base_b,
+            }
+            total = sum(parts.values())
+            detail = " + ".join(f"{k} {mb(v):.1f}" for k, v in parts.items())
+            verdict = "PASS" if total <= LIMIT_BYTES else "FAIL"
+            print(f"{ret_days}-day raw retention, {label}: {detail} = {mb(total):.1f} MB = {100 * total / CAP_BYTES:.1f}% of cap, gate (d) {verdict}")
+        steady_raw = (hist["per_row"] + live["per_row"]) * STATIONS_PER_HOUR * ret_days * 24
+        fixed = base_b + mart_b + arch_b + steady_raw
+        months = (LIMIT_BYTES - fixed) / per_month_clean
+        print(f"{ret_days}-day raw retention: clean grows {mb(per_month_clean):.2f} MB per month; gate (d) limit reached after {months:.1f} months")
+
+
 if __name__ == "__main__":
-    design_main() if "--design" in sys.argv else main()
+    if "--design" in sys.argv:
+        design_main()
+    elif "--retention" in sys.argv:
+        retention_main()
+    else:
+        main()

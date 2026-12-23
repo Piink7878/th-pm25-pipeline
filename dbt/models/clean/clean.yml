@@ -861,3 +861,31 @@ unit_tests:
       rows:
         - {hour_utc: '2026-12-01 00:00:00+00', pm25: 20, is_valid: true}
         - {hour_utc: '2026-12-20 12:00:00+00', pm25: 25, is_valid: true}
+
+  - name: unit_clean_incremental_read_is_bounded
+    model: clean_station_hour
+    overrides:
+      macros:
+        is_incremental: true
+    given:
+      - input: this
+        format: sql
+        rows: |
+          select 'S1'::text as station_id, '2026-12-20 12:00:00+00'::timestamptz as hour_utc
+      - input: ref('stg_air4thai_history_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-15 11:00:00+00', date_bkk: '2026-12-15', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-15 12:00:00+00', date_bkk: '2026-12-15', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 12:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+          - {station_id: 'S1', hour_utc: '2026-12-16 13:00:00+00', date_bkk: '2026-12-16', pm25_raw: '20', n_versions: 1}
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {hour_utc: '2026-12-16 12:00:00+00', flag_stuck: false, is_valid: true}
+        - {hour_utc: '2026-12-16 13:00:00+00', flag_stuck: false, is_valid: true}

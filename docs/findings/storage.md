@@ -184,22 +184,28 @@ Archive raw case. This design keeps the archive only as the typed station-day ta
 - Bloat, as in the caveat above: these are fresh-load best cases. Clean and mart upserts and raw retention deletes leave dead tuples until vacuum, so real sizes will be larger.
 - Synthetic values: the mart, archive and clean/trimmed rows use synthetic values and labels. The scratch database briefly held the real live station objects (from `samples/air4thai_live.json`) during the baseline and raw loads. That schema was dropped after each run. No live or archive values are recorded in these docs.
 
-## Task 7: measured after the incremental clean layer (local, `--design` run)
+## Task 7: projection after the incremental clean layer (local, `--retention`)
 
-Run: `python -I scripts/measure_storage.py --design` against the local database (scratch schema, dropped after). Synthetic rows; the figures are per-row byte costs, not the local data.
+Run: `DATABASE_URL=<local pm25_test> python -I scripts/measure_storage.py --retention`. Scratch schema `scratch_storage`, dropped after the run. The `pm25_test` database holds 30 days of hourly history for 182 stations (129,948 rows) with the real reference and archive loads. Values are synthetic; the per-row costs are the measured quantity.
 
-- Trimmed raw payload: 126.8 B average JSON per row; raw with the dedupe index 279.3 B per row (237.9 B without the index).
-- Clean (narrow): 108.3 B per row. Mart 2 years: 4.33 MB. Archive station-day 2 years: 5.07 MB.
-- Empty-database baseline: 27.90 MB. This is the whole local database at the time of the run, so it is not comparable with the 8.09 MB baseline in the Task 4 section above (the local database held restored data, see docs/findings/dbt.md).
+Measured per-row bytes (the real tables copied into scratch, vacuumed):
+- History raw: 123.9 B per row with the (station_id, hour_utc) primary key, from a 17,654-row copy. The payload is `{"pm25": value}`, the real shape from `src/ingest/history_parse.py`.
+- Live raw: 282.8 B per row, trimmed live shape with index. Synthetic: the live raw table is empty locally.
+- Clean: 72.9 B per row, from the real `clean.clean_station_hour` (129,948 rows, real model columns, no key index, because the model creates none). This replaces the 108.3 B synthetic narrow figure of the earlier design run.
+- Mart, 2 years: 4.33 MB. Archive station-day, 2 years: 5.07 MB. Each is counted once.
+- Baseline: 8.64 MB = database size minus the tables of the user schemas (raw, ref, ops, clean, mart). It holds catalogs and other objects, no user data. The archive table is in a user schema, so it is not in the baseline.
 
-Gate (d), 250 MB limit (50% of the 500 MB cap):
+Totals (limit 250 MB = 50% of the 500 MB cap; mart and archive held at the 2-year figure for every horizon):
 
-| Scenario | Total | % of cap | Gate (d) |
-|---|---|---|---|
-| 6 months, 60-day raw retention (recommended) | 196.8 MB | 39.4% | PASS |
-| 12 months, 60-day raw retention (recommended) | 283.1 MB | 56.6% | FAIL |
-| 12 months, 30-day raw retention, index kept | 246.5 MB | 49.3% | PASS |
+| Raw retention | Horizon | History raw | Live raw | Clean | Total | % of cap | Gate (d) |
+|---|---|---|---|---|---|---|---|
+| 60 days | 6 months | 32.5 MB | 74.1 MB | 58.1 MB | 182.8 MB | 36.6% | PASS |
+| 60 days | 12 months | 32.5 MB | 74.1 MB | 116.3 MB | 240.9 MB | 48.2% | PASS (9 MB headroom) |
+| 30 days | 6 months | 16.2 MB | 37.1 MB | 58.1 MB | 129.5 MB | 25.9% | PASS |
+| 30 days | 12 months | 16.2 MB | 37.1 MB | 116.3 MB | 187.6 MB | 37.5% | PASS |
 
-Clean growth horizon: clean is not bounded by raw retention. At 131,040 rows per month (182 stations, hourly) it adds about 14.2 MB per month. With 60-day raw retention the other layers take about 110.5 MB, so the 250 MB limit is reached after about 10 months (139.5 MB of headroom divided by 14.2 MB per month).
+Clean growth horizon: clean is not bounded by raw retention. It adds 9.7 MB per month. The 250 MB limit is reached after about 12.9 months with 60-day retention and about 18.4 months with 30-day retention.
 
-Status: gate (d) PASSES at 6 months and FAILS before 12 months with the 60-day retention now in `.github/workflows/dbt-build.yml`. The retention job keeps raw bounded but does not bound clean. Decision needed before month 10: a 30-day raw retention (passes 12 months at 49.3%) or a narrower clean key (station_id as a smallint, not measured).
+What the numbers show: gate (d) passes at 12 months with the 60-day retention now in the workflow, but only narrowly (48.2%). No scenario fails at 12 months. Clean growth is what consumes the headroom; the limit is about 13 months out at 60 days. The levers, not chosen (user decision): bound clean by retention, narrow the clean columns, or change archive scope.
+
+Caveats: per-row costs are local measurements on synthetic values (history and clean have the real shapes; live is a trimmed synthetic shape). Dead tuples from deletes and autovacuum are not simulated, so steady-state size may be higher. Supabase catalogs and extensions beyond the baseline are not measured. Mart and archive are held at 2 years for all horizons: mart grows, so the 12-month totals are slightly low.

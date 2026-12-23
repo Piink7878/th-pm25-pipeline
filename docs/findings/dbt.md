@@ -160,31 +160,35 @@ Valid station-hours on 2026-12-20..24 in `clean.clean_station_hour`: 15,646. 202
 
 ## Task 7: incremental clean layer and raw retention (local, counts only)
 
-Design (`dbt/models/clean/clean_station_hour.sql`): `materialized='incremental'`, `unique_key=['station_id','hour_utc']`, `incremental_strategy='delete+insert'`, `full_refresh=false`. On an incremental run W = coalesce(max(hour_utc) in clean, -infinity) minus `reprocess_hours` (96, in `dbt/dbt_project.yml`). Raw history is read from W - 24 h, so a stuck run that straddles W is counted whole; only hours >= W are written. An empty clean table does not freeze the model (coalesce to -infinity, all raw rows are emitted).
+Design (`dbt/models/clean/clean_station_hour.sql`): `materialized='incremental'`, `unique_key=['station_id','hour_utc']`, `incremental_strategy='delete+insert'`, `full_refresh=false`. On an incremental run W = coalesce(max(hour_utc) in clean, -infinity) minus `reprocess_hours` (96, in `dbt/dbt_project.yml`). Raw history is read from W - 24 h, so a stuck run that straddles W is counted whole; only hours >= W are written. An empty clean table does not freeze the model: coalesce gives -infinity and all raw rows are emitted.
 
 Limits (documented, not defects):
 - Revisions older than the window are not reflected. The sync re-fetches about 48 to 168 h, so later revisions are invisible, not absent.
-- `--full-refresh` is a no-op on this model (`full_refresh=false`). It can never delete clean. Dropping `clean.clean_station_hour` is destructive once raw is trimmed: the dropped hours can no longer be rebuilt from raw.
+- Hours first arriving later than the 96 h window (for example after partial syncs) never enter clean, because the model never reads them. Their raw rows are kept forever, since retention deletes raw only where clean holds the key. Lever: `dbt build --vars '{reprocess_hours: 168}'` (or wider) for a run that must pick them up; the default stays 96.
+- `--full-refresh` is a no-op on this model (`full_refresh=false`), so it cannot delete clean. Dropping `clean.clean_station_hour` is destructive once raw is trimmed: the dropped hours cannot be rebuilt from raw.
 - Backfill widens the window, run locally against the target: `dbt build --select clean_station_hour+ --vars '{reprocess_hours: 1200}'` (50 days, at most the retention minus 24 h, so a stuck flag never comes from partial raw).
 
 Supabase precondition, before the first incremental build: `clean.clean_station_hour` must be rebuilt on history data. Either a recorded `dbt-build` run ID from after the Task 4 push, or a one-time `drop table clean.clean_station_hour` (user-approved) before the first incremental build. Otherwise Part 3 live-rolling rows stay forever and `collection_start` moves earlier, adding spurious spine days.
 
-Retention: `python scripts/apply_retention.py --target supabase --days 60 --execute` runs in `dbt-build.yml` after a successful record. Raw history rows are deleted only where clean holds the same (station_id, hour_utc); live raw is deleted by age. Dry run by default, minimum 30 days, one transaction, idempotent.
+Retention: `python scripts/apply_retention.py --target supabase --days 60 --execute` runs in `dbt-build.yml` after a successful record. Raw history rows are deleted only where clean holds the same (lower(station_id), hour_utc); live raw is deleted by age. Dry run by default, minimum 30 days, one transaction, idempotent.
 
-Local runs (counts and checksums; checksum = md5 of the ordered clean rows, and of the mart's content columns):
+Predicate pushdown (M2, `EXPLAIN (ANALYZE)` of the compiled incremental query on `pm25_test`, 129,948 raw history rows, 30 days x 182 stations): the window predicate is pushed below `row_number()`. The raw scan on `air4thai_history_hour` carries `Filter: hour_utc >= ($5 - 24 h)` and read 22,022 rows, not 129,948. It is still a sequential scan, because the primary key leads with station_id and nothing indexes hour_utc alone. No restructure was needed.
+The same plan shows a nested loop over the stuck-run join (`HashAggregate` re-run per row, 22,022 loops), and the query took 21.6 s. The incremental run on `pm25_test` after the raw delete took 17.5 s for 17,654 rows. This is the likely cause of the 169.6 s run recorded below. Not changed in this round; a window-function count (`count(*) over (partition by station_id, run_id)`) without the join would remove it. Recheck on Supabase.
 
-| Step | Result |
-|---|---|
-| `dbt build --full-refresh` before the change (precondition) | PASS=80 |
-| `dbt build --select clean_station_hour` after the change (16 existing unit tests with `is_incremental: false`, 4 new, 6 data tests, the model) | PASS=27 |
-| Full `dbt build`, run 1 (incremental) | PASS=84, clean 2,920 rows, 2.5 s model time |
-| Full `dbt build`, run 2 (incremental) | PASS=84, clean 2,920 rows, 2.5 s model time; clean checksum and mart checksum identical to run 1 |
-| Raw history older than 2026-12-22 00:00 UTC deleted (1,240 rows, all present in clean), full `dbt build` | PASS=84, clean inserted 1,680 rows (the rows still in raw), clean still 2,920 rows with the same checksum, mart 32,105 rows with the same checksum |
+Local runs (counts and checksums; clean checksum = md5 of ordered clean rows; mart checksum = md5 of ordered mart content columns):
 
-The last model run took 169.6 s against 2.5 s for the others. It was a single run and I have not explained it (no concurrent job was running). Recheck the timing on the next Supabase build before trusting the timing figures.
+| Step | Database | Result |
+|---|---|---|
+| `dbt build --full-refresh` before the change (precondition) | pm25 | PASS=80 |
+| `dbt build --select clean_station_hour` after the change (20 unit tests: 16 existing with `is_incremental: false`, 4 incremental; 6 data tests; the model) | pm25 | PASS=27 |
+| Same selection with the bounded-read unit test added (21 unit tests) | pm25_test | PASS=28 |
+| Full `dbt build`, run 1 (incremental) | pm25 | PASS=84, clean 2,920 rows, model `INSERT 0 2920 in 2.48s` (`scripts/run_dbt.py` log, not committed) |
+| Full `dbt build`, run 2 (incremental) | pm25 | PASS=84, clean 2,920 rows, model `INSERT 0 2920 in 2.51s`; clean and mart checksums identical to run 1 |
+| Raw history with hour before 2026-12-22 00:00 UTC deleted (1,240 rows, all in clean), full `dbt build` | pm25 | PASS=84, model inserted 1,680 rows in 169.6 s (see the EXPLAIN note above), clean 2,920 rows and same checksum, mart 32,105 rows and same checksum |
+| First full `dbt build` on `pm25_test` (30 days, 129,948 raw rows) | pm25_test | PASS=84, model created 129,948 rows in 2.98 s |
 
-Retention-does-not-erode-the-mart check (local): deleting raw history that clean holds does not change clean or `mart.mart_province_day`, because the clean delete+insert only touches keys present in raw. The mart is built from clean, not raw.
+Erosion check, as the brief defines it (M4, `pm25_test`): raw history OLDER than the window was deleted. W = max(clean.hour_utc) - 96 h = 2026-12-19 17:00 UTC. Deleted 112,294 raw history rows with hour before W, all present in clean (guarded delete). Raw history left: 17,654 rows (the hours at or after W). Then full incremental `dbt build`, PASS=84; the model inserted 17,654 rows (17.5 s). Result: clean 129,948 rows, checksum unchanged; mart 34,103 rows, checksum unchanged; old mart rows (`date_bkk < 2026-12-20`) 33,733 before and after, all present.
 
-Seeded fault demo (`python scripts/seeded_fault_demo.py`, local): all steps PASS. Baseline mart 32,105 rows; seeded batch of 1,960 rows blocked by the valid-share gate (run recorded `blocked`, `seeded_fault = true`); mart unchanged; restored build PASS=84 and the mart matches the baseline checksum.
+Seeded fault demo (`python scripts/seeded_fault_demo.py`, pm25): all steps PASS. Baseline mart 32,105 rows; seeded batch of 1,960 rows blocked by the valid-share gate (run recorded `blocked`, `seeded_fault = true`); mart unchanged; restored build PASS=84 and the mart matches the baseline checksum.
 
-Tests: `pytest` (non-integration) 167 passed, 54 deselected; `pytest -o addopts="" -m integration` 54 passed, including 7 new retention tests in a scratch schema (`retention_scratch`). The integration fixtures drop the local `raw`, `ref` and `ops` schemas, so run them only on a database you can rebuild.
+Tests (final): `pytest` (non-integration) 167 passed, 56 deselected. Integration `pytest -o addopts="" -m integration` on `pm25_test`: 56 passed, including 9 retention tests (mixed-case ids for history hour and revision, history revision kept when missing from clean, plus the original seven). The integration fixtures drop the `raw`, `ref` and `ops` schemas of the database they run on, so they run only against `pm25_test`, never `pm25`; `pm25_test` is disposable and was emptied by that run.
