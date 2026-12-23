@@ -153,7 +153,7 @@ Coverage rows (`mart.mart_source_coverage_day`, MOBILE excluded; `expected_polls
 | 2026-12-23 | 166 | 4104 | 166 | 3938 | 0 | 1 |
 | 2026-12-24 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-On this local data, `ok_polls` is not a hit rate: the local `ops.poll_log` holds only a few polls. Measured hit rates are in the Task 6 evidence. `live_only` is 0 on every day, so `warn_live_only_share` is unexercised on real data here.
-`warn_live_only_share` covers the last 3 BKK days, including today's partial day, so a build shortly after a sync can sit near the 0.5 bar.
+On this local data, `ok_polls` is not a hit rate: the local `ops.poll_log` holds only a few polls. Measured hit rates will be in `docs/findings/scheduling.md` (Task 6). `live_only` is 0 on every day, so `warn_live_only_share` is unexercised on real data here.
+`warn_live_only_share` covers the last 3 closed BKK days; today's partial day is excluded because early in the BKK day every live hour is still live-only, which would warn daily.
 
 Valid station-hours on 2026-12-20..24 in `clean.clean_station_hour`: 15,646. 2026-12-24 is the current day, so its zero rows show no data yet, not an outage.
