@@ -65,11 +65,9 @@ G2 (idempotent loads) holds for raw within the 60-day raw window. A day or month
 `sslmode=require` is accepted for Supabase: `src/db.py` sets it for remote hosts without an explicit sslmode. `verify-full` is planned for Part 4.
 
 ## Hourly vs 24-hour rolling (verdict)
-**Verdict: the live `value` is a 24-hour rolling mean, not an hourly reading.** Evidence (counts only; the investigation scripts are outside the repo, `recon_live_vs_history` is the reproducible re-run, `docs/findings/history.md`):
-- 125 of 175 live values equal the mean of the history hours T-23..T within 0.05; 174 of 175 within 0.5.
-- The one-hour history value matches 0 of 175 within 0.05 (3 of 175 within 0.5); the mean of T-24..T-1 matches 105 of 175 within 0.5.
-- The PM2.5 AQI equals the 2566 AQI formula applied to the value for 180 of 180 stations.
-- PCD announcement 2566 (Royal Gazette, 3 Jul 2566), ข้อ 4: the PM2.5 AQI input is the continuous 24-hour average, rounded to 1 decimal.
+**Verdict: the live `value` is a 24-hour rolling mean, not an hourly reading.** Evidence, counts only. Investigation notes (local, not in the repo): 125 of 175 live values equal the mean of history hours T-23..T within 0.05, 0 of 175 one-hour values match within 0.05, the 2566 AQI formula matches 180 of 180 stations, and the PCD announcement 2566 says the PM2.5 AQI input is the continuous 24-hour average, rounded to 1 decimal. In the repo, `docs/findings/history.md`: 174 of 175 within 0.5, 3 of 175 one-hour values, 105 of 175 for the mean of T-24..T-1. `recon_live_vs_history` is the reproducible re-run.
+- Tolerances: the notes use 0.05 for 0 of 175 one-hour matches; `docs/findings/history.md` records 3 of 175 without a tolerance.
+- PCD announcement 2566 (ข้อ 4): the PM2.5 AQI input is the continuous 24-hour average, rounded to 1 decimal. The announcement text and the notes are local, not in the repo.
 
 Why the old criterion was wrong: "identical consecutive pairs below 10% means hourly" cannot separate the two. A 1-decimal rolling mean has about 8.9% identical consecutive pairs, so it passes the 10% bar. The criterion is replaced by the reconciliation: `recon_live_vs_history` (each live value against the mean of the station's valid history hours T-23..T), with the warn test `recon_agreement_rate` (warns below 90% agreement with at least 100 comparable rows). Re-run with `dbt build --select recon_live_vs_history recon_agreement_rate`.
 
@@ -96,7 +94,7 @@ Evidence and queries: `docs/findings/dbt.md`. Aggregates only; run IDs are GitHu
 - Mart: `mart_province_day` holds 31,793 archive rows and 74 live rows (74 provinces, one day, all `missing`). `mart_station_day` is empty (0 rows): no station-day has 12 valid hours yet.
 - Source freshness of `raw.air4thai_station_hour`: PASS (warn after 3 h, error after 12 h).
 - The gate did not trip on real data. Its tests (`gate_valid_share_recent_days`, `gate_unmapped_station_share`, `gate_future_hours`) all passed.
-- Hourly vs 24-hour rolling: **resolved (verdict, see Part 4): the live `value` is a 24-hour rolling mean.** The hourly values now come from the history service.
+- Hourly vs 24-hour rolling: **resolved (verdict, see the 'Hourly vs 24-hour rolling (verdict)' section above): the live `value` is a 24-hour rolling mean.** The hourly values now come from the history service.
 
 ## Status thresholds (as built)
 Province-day status in `mart.mart_province_day`:
@@ -109,7 +107,7 @@ Gates (error severity). They guard `clean.mart_province_day_candidate` and every
 - Unmapped share (`gate_unmapped_station_share`) reads `dim_station`: more than 10% of non-mobile stations without a province fails.
 - Future hours (`gate_future_hours`) reads `clean_station_hour`: any station-hour more than 1 h after now fails.
 - The candidate's own tests: `mart_status_matches_hours` (status follows `hours_behind` and `stations_used`; archive rows have no hour count and are `missing` exactly when no station contributes), `mart_province_day_key_unique`, and `accepted_values` on `source` and `status`.
-- The flag and status rules have unit tests; the build runs 31 dbt unit tests.
+- The flag and status rules have unit tests; the Part 3 build ran 31 dbt unit tests (Part 4 adds more).
 
 ## Latest version wins
 `stg_air4thai_station_hour` takes, per (station, hour), the row with the latest `ingested_at` (then highest `poll_id`) across the first payload (`raw.air4thai_station_hour`) and the later payloads (`raw.air4thai_revision`). `n_versions` counts the payloads. This supersedes "first payload kept" as the decision for clean output; the raw tables are unchanged.
@@ -131,10 +129,10 @@ Part 3 no longer proceeds on the hourly-reading assumption. The question is sett
 
 ## Known limits
 - `day_closed` means the calendar BKK day has ended. It does not mean the data are final: late hours or revisions can still arrive.
-- `first_day` (the first mart day) is the earliest BKK date of `ingested_at` among deduplicated staging rows. This is the first day the pipeline saw data, not the first day a station reported.
+- `first_day` (the first mart day) is `collection_start.first_day`: `min(date_bkk)` of `clean.clean_station_hour`, the first BKK day that has history-based clean rows (Part 4, decision 4). It is read from clean, not raw, so raw retention cannot shrink the spine.
 - `mart.mart_station_day` is published without a candidate gate. Its only gate is the upstream clean-layer tests. Upgrade: add a candidate model if a consumer outside the gate reads it.
 - The valid-share gate evaluates whole BKK days. Valid hours earlier in the day dilute an outage, so a short outage trips it only when half of that day's rows are invalid.
-- The stuck rule needs 12 consecutive identical hours. The stuck flag is structurally 0 on current data and untested on real data.
+- The stuck rule needs 12 consecutive identical hours. On the 16,416 hourly history rows of the Part 4 local build, `flag_stuck` = 0 (a measured result on hourly data, `docs/findings/history.md`), not a structural zero.
 - `day_closed` and the end of the spine (today's BKK date) are true only as of `built_at`. A later build changes them.
 
 ## What Part 4 inherits
@@ -156,7 +154,7 @@ Evidence and queries: `docs/findings/history.md`, `docs/findings/dbt.md`; schedu
 ## Part 4 decisions (the reviewer should attack these)
 1. History raw follows the live rule: first payload wins; a later different payload goes to `raw.air4thai_history_revision`; staging takes the latest `ingested_at`. Re-fetching overlapping windows is the only way to see PCD revise an hour. Cost if wrong: the revision table fills (bounded by 60-day retention).
 2. Own `ops.history_sync_log`, not extra rows in `ops.poll_log`, because `poll_log` feeds the live freshness check and the 48-slot hit rate. `poll_log` only gains `trigger`. Cost: two log tables.
-3. Hours with live data but no history are not materialised in `clean_station_hour` (no value, never valid). They are counted per day as `live_only_station_hours` in `mart_source_coverage_day`, with the warn test `warn_live_only_share`. No per-station-hour flag.
+3. Hours with live data but no history are not materialised in `clean_station_hour` (no value, never valid). They are counted per day as `live_only_station_hours` in `mart_source_coverage_day`, with the warn test `warn_live_only_share`. Its window includes today's partial BKK day, so a build shortly after a sync can sit near the 0.5 bar. No per-station-hour flag.
 4. The mart spine starts at the first day in `clean_station_hour` (`collection_start`), so a history backfill fills the 2026 hole. Back-filled days older than the history's reliable depth show `missing` or `partial`, which is true.
 5. Cadence: history sync at 02:17 and 14:17 UTC (about 170 requests each, cap 250); daily build 03:30 UTC; live ingest unchanged (`7,37`). Recovery bound: history re-creates an hour only inside the sync window (`max(48, hours since the last ok sync + 24)`, capped at 144 h, one request per station); beyond 6 days without a successful sync, hours need a manual `--since`. `dbt-build` has a GitHub `schedule` backstop (`30 9 * * *`). An expired token (2027-03-23) kills all pg_cron jobs at once; the GitHub backstops are then the only trigger, and the measured GitHub cron is poor. Freshness is checked only inside the build; a dead build has no in-band detector (open item).
 6. `clean_station_hour` becomes incremental and is never full-refreshed (`reprocess_hours` = 96; backfills widen the window with a var). Why: 60-day raw retention plus a full-refresh clean would silently delete old days from the mart. Retention deletes history raw only when it is already in clean; live raw is deleted by age only. Storage figures are estimates until measured in Task 7 (gate d: 250 MB).

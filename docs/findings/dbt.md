@@ -131,7 +131,7 @@ Verdict: the live `value` is a 24-hour rolling mean (`docs/decisions.md`, verdic
 - What changed in Part 4: 23 Dec is no longer a feed-outage gap when the history sync has run. Local database counts (not Supabase, not yet measured): 4,104 history station-hours on 23 Dec, 166 with live rows as well, 62 complete and 12 partial province-days, none missing (table below). The live cron still needs its own check (Task 6).
 
 ## Part 4 province-day status and source coverage (local, counts only)
-Local database after `python scripts/run_dbt.py --target local -- build` (PASS=80 WARN=0 ERROR=0 SKIP=0 TOTAL=80, including the three coverage unit tests and the `warn_live_only_share` warn test, which did not fire). Spine: `collection_start` 2026-12-20 onward, through today (2026-12-24).
+Local database after `python scripts/run_dbt.py --target local -- build` (PASS=80 WARN=0 ERROR=0 SKIP=0 TOTAL=80, including the three coverage unit tests). The `warn_live_only_share` test passed with no warning, but it is unexercised on real data here: `live_only` is 0 on every day. Spine: `collection_start` 2026-12-20 onward, through today (2026-12-24).
 
 Province-days per status (`mart.mart_province_day`):
 
@@ -152,5 +152,8 @@ Coverage rows (`mart.mart_source_coverage_day`, MOBILE excluded; `expected_polls
 | 2026-12-22 | 0 | 4104 | 0 | 4104 | 0 | 0 |
 | 2026-12-23 | 166 | 4104 | 166 | 3938 | 0 | 1 |
 | 2026-12-24 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+On this local data, `ok_polls` is not a hit rate: the local `ops.poll_log` holds only a few polls. Measured hit rates are in the Task 6 evidence. `live_only` is 0 on every day, so `warn_live_only_share` is unexercised on real data here.
+`warn_live_only_share` covers the last 3 BKK days, including today's partial day, so a build shortly after a sync can sit near the 0.5 bar.
 
 Valid station-hours on 2026-12-20..24 in `clean.clean_station_hour`: 15,646. 2026-12-24 is the current day, so its zero rows show no data yet, not an outage.
