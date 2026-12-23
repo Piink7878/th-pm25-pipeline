@@ -14,33 +14,33 @@ Mutation check of the archive rule: in a scratch edit, `null::int` for archive `
 
 Command: `python scripts/seeded_fault_demo.py` with `DATABASE_URL` set to localhost:5433/pm25. The demo refuses any other host, port or database before connecting, and checks the effective host and port again after connecting (`_guard` from `tests/conftest.py`). Each dbt build clears `dbt/target/run_results.json` first; a build exit code other than 0 or 1, or a missing results file, stops the demo before anything is recorded.
 
-Seeded batch: a `raw.air4thai_revision` row with `pm25 = "-1"` and `poll_id = -1` for every station-hour in raw in the latest 3 BKK days (177 rows), so it wins the latest-version rule in staging. Seeded rows are deleted before, after and at step 5. The cleanup runs in a `finally` and cannot hide the original error.
+Seeded batch (Part 4, Task 4): a `raw.air4thai_history_revision` row with `pm25 = "-1"` and `sync_id = -1` for every station-hour in `raw.air4thai_history_hour` in the latest 3 BKK days (8,208 rows), so it wins the latest-version rule in staging. Seeded rows are deleted before, after and at step 5. The cleanup runs in a `finally` and cannot hide the original error.
 
-Output of the latest run (`DATABASE_URL` set to localhost:5433/pm25, ANSI colour codes removed):
+Output of the latest run (Part 4, Task 4, `DATABASE_URL` set to localhost:5433/pm25, ANSI colour codes removed):
 
 ```
-PASS 0 guard and precondition largest recent day has 166 raw rows
-dbt: 23:51:48  Done. PASS=58 WARN=0 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=58
-recorded status=ok seeded_fault=False built=10 skipped=0 passed=48 failed=0 warned=0
-PASS 1 baseline build passes status=ok mart_rows=31867 checksum=2734845ad5c2
-PASS 2 seeded batch inserted rows=177
-dbt: 23:53:01  Completed with 1 error, 0 partial successes, and 0 warnings:
-dbt: 23:53:01  Done. PASS=37 WARN=0 ERROR=1 SKIP=20 NO-OP=0 REUSED=0 TOTAL=58
-recorded status=blocked seeded_fault=True built=7 skipped=3 passed=30 failed=1 warned=0
+PASS 0 guard and precondition largest recent day has 4104 history rows
+  dbt: 17:06:26  Done. PASS=73 WARN=0 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=73
+  recorded status=ok seeded_fault=False built=13 skipped=0 passed=60 failed=0 warned=0
+PASS 1 baseline build passes status=ok mart_rows=32163 checksum=1f81140d4f01
+PASS 2 seeded batch inserted rows=8208
+  dbt: 17:07:48  Completed with 1 error, 0 partial successes, and 0 warnings:
+  dbt: 17:07:48  Done. PASS=41 WARN=0 ERROR=1 SKIP=31 NO-OP=0 REUSED=0 TOTAL=73
+  recorded status=blocked seeded_fault=True built=8 skipped=5 passed=33 failed=1 warned=0
 PASS 3a valid-share gate fails
 PASS 3b mart_province_day skipped
-PASS 3c mart unchanged mart_rows=31867
+PASS 3c mart unchanged mart_rows=32163
 PASS 4 seeded run recorded status=blocked seeded_fault=True
-dbt: 23:54:51  Done. PASS=58 WARN=0 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=58
-PASS 5 restored build passes removed=177 status=ok
-PASS 5b restored mart matches baseline mart_rows=31867 checksum=2734845ad5c2
+  dbt: 17:09:59  Done. PASS=73 WARN=0 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=73
+PASS 5 restored build passes removed=8208 status=ok
+PASS 5b restored mart matches baseline mart_rows=32163 checksum=1f81140d4f01
 DEMO PASS
 cleanup removed=0
 ```
 
 Step 5b is the Review Focus 6 check: after the seeded batch is removed, the mart checksum equals the step 1 baseline. Step 3's checksum is md5 over province, date, source, value, station count, hours, status and day_closed (built_at excluded).
 
-The seeded build has `ERROR=1 SKIP=20` (20 counts tests and models). The gate test fails and 3 models are skipped: `mart_station_day`, `mart_province_day_candidate` and `mart_province_day` (`ops.dbt_run.skipped_models`). Step 3b checks the published mart.
+The seeded build has `ERROR=1 SKIP=31` (Part 4 build, 73 nodes). The gate test fails and 5 models are skipped: `mart_station_day`, `mart_province_day_candidate`, `mart_province_day`, `collection_start` and `recon_live_vs_history` (`ops.dbt_run.skipped_models`, run 3). Step 3b checks the published mart.
 
 ## Valid-share gate: scope
 

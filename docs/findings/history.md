@@ -69,3 +69,17 @@ Measured, not operational: 60 days returned complete for ONE station in ONE requ
 - Result: `ok`, 171 requests (171 non-mobile stations), 0 failed, 0 conflicting, 0 rejected, cap not hit.
 - Rows: 16,416 inserted into `raw.air4thai_history_hour`, 0 existing, 0 revisions. Elapsed 200 s (`ops.history_sync_log`, sync_id 1, status `ok`, mode `window`, trigger empty: local run).
 - Local raw counts after the run: history hour 16,416; history revision 0.
+
+## PM2.5 semantics (Part 4, Task 4)
+
+- The live feed's PM2.5 value is a 24 h rolling mean, not an hourly reading (PCD announcement 2566, item 4, ข้อ 4).
+- Investigation counts (from scratch scripts outside the repo, 25 stations, 175 live station-hours since 2026-12-22, history 2026-12-20..23): the mean of history hours T-23..T (at least 18 present, rounded to 0.1) agrees with the live value within 0.5 in 174 of 175; the one-hour value at T in 3 of 175; the mean of T-24..T-1 in 105 of 175.
+- The reproducible re-run is `recon_live_vs_history` (dbt, warn only; `recon_agreement_rate` warns below 90% with at least 100 comparable rows).
+
+## Hourly clean layer and reconciliation, local DB (Part 4, Task 4)
+
+Local DB after `dbt build` on history raw (171 stations, BKK 2026-12-20 to 2026-12-23, 16,416 history hourly rows):
+
+- `clean_station_hour`: 16,416 rows, 15,646 valid. Flags: `flag_negative_or_null` 770 (all null history values; no negatives), `flag_sentinel` 0, `flag_out_of_range` 0, `flag_stuck` 0.
+- `recon_live_vs_history`: 167 comparable live station-hours (of 181 live stations, 167 with a complete 18+ hour history window), `agrees` 167, share 1.0000 (100%). The warn threshold (below 90%) is not reached.
+- Build: `Done. PASS=73 WARN=0 ERROR=0 SKIP=0` (`dbt build --no-partial-parse`, 73 nodes: 2 seeds, models, 42 unit tests, data and singular tests).

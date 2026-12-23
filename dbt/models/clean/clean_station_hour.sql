@@ -1,4 +1,5 @@
--- Typed, flagged station-hours (spec section 8). Flags never delete rows; is_valid = no flag set.
+-- Typed, flagged station-hours (spec section 8), built on the hourly history values: pm25_raw here is a
+-- true one-hour reading. Flags never delete rows; is_valid = no flag set.
 with parsed as (
     select
         s.station_id,
@@ -8,7 +9,7 @@ with parsed as (
         s.n_versions,
         case when s.pm25_raw ~ '^\s*-?\d+(\.\d+)?\s*$' then s.pm25_raw::numeric end as raw_num,
         coalesce(btrim(s.pm25_raw) in (select token from {{ ref('sentinel_values') }}), false) as is_token
-    from {{ ref('stg_air4thai_station_hour') }} as s
+    from {{ ref('stg_air4thai_history_hour') }} as s
 ),
 
 flagged as (
@@ -25,7 +26,7 @@ valued as (
     from flagged as f
 ),
 
--- stuck rule: only non-null, non-sentinel, in-range readings can form a run
+-- stuck rule: 12 identical consecutive one-hour readings; only non-null, non-sentinel, in-range readings can form a run
 eligible as (
     select station_id, hour_utc, pm25
     from valued

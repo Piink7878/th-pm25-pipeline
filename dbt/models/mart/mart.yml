@@ -31,9 +31,9 @@ unit_tests:
       macros:
         bkk_today: "'2026-12-22'::date"
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('collection_start')
         rows:
-          - {station_id: 'S12', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '20', ingested_at: '2026-12-22 06:00:00+00', n_versions: 1}
+          - {first_day: '2026-12-22'}
       - input: ref('mart_station_day')
         rows:
           - {station_id: 'S12', date_bkk: '2026-12-22', valid_hours: 12, pm25_mean: '20.0000000000000000'}
@@ -101,9 +101,9 @@ unit_tests:
       macros:
         bkk_today: "'2026-12-22'::date"
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('collection_start')
         rows:
-          - {station_id: 'A', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '10', ingested_at: '2026-12-22 06:00:00+00', n_versions: 1}
+          - {first_day: '2026-12-22'}
       - input: ref('mart_station_day')
         rows:
           - {station_id: 'A', date_bkk: '2026-12-22', valid_hours: 24, pm25_mean: '10.0000000000000000'}
@@ -137,9 +137,9 @@ unit_tests:
       macros:
         bkk_today: "'2026-12-22'::date"
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('collection_start')
         rows:
-          - {station_id: 'S', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '10', ingested_at: '2026-12-22 06:00:00+00', n_versions: 1}
+          - {first_day: '2026-12-22'}
       - input: ref('mart_station_day')
         rows:
           - {station_id: 'M1', date_bkk: '2026-12-22', valid_hours: 24, pm25_mean: '99.0000000000000000'}
@@ -176,9 +176,9 @@ unit_tests:
       macros:
         bkk_today: "'2026-12-22'::date"
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('collection_start')
         rows:
-          - {station_id: 'S1', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '10', ingested_at: '2026-12-22 06:00:00+00', n_versions: 1}
+          - {first_day: '2026-12-22'}
       - input: ref('mart_station_day')
         rows: []
       - input: ref('clean_station_hour')
@@ -199,9 +199,9 @@ unit_tests:
       macros:
         bkk_today: "'2026-12-22'::date"
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('collection_start')
         rows:
-          - {station_id: 'S1', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '10', ingested_at: '2026-12-22 06:00:00+00', n_versions: 1}
+          - {first_day: '2026-12-22'}
       - input: ref('mart_station_day')
         rows:
           - {station_id: 'S1', date_bkk: '2026-12-22', valid_hours: 24, pm25_mean: '10.0000000000000000'}
@@ -233,9 +233,9 @@ unit_tests:
       macros:
         bkk_today: "'2026-12-22'::date"
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('collection_start')
         rows:
-          - {station_id: 'S1', hour_utc: '2026-12-20 17:00:00+00', date_bkk: '2026-12-21', pm25_raw: '10', ingested_at: '2026-12-21 06:00:00+00', n_versions: 1}
+          - {first_day: '2026-12-21'}
       - input: ref('mart_station_day')
         rows: []
       - input: ref('clean_station_hour')
@@ -257,9 +257,9 @@ unit_tests:
       macros:
         bkk_today: "'2026-12-22'::date"
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('collection_start')
         rows:
-          - {station_id: 'A', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '20', ingested_at: '2026-12-22 06:00:00+00', n_versions: 1}
+          - {first_day: '2026-12-22'}
       - input: ref('mart_station_day')
         rows: []
       - input: ref('clean_station_hour')
@@ -291,9 +291,9 @@ unit_tests:
       macros:
         bkk_today: "'2026-12-22'::date"
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('collection_start')
         rows:
-          - {station_id: 'I1', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '10', ingested_at: '2026-12-22 06:00:00+00', n_versions: 1}
+          - {first_day: '2026-12-22'}
       - input: ref('mart_station_day')
         rows: []
       - input: ref('clean_station_hour')
@@ -311,29 +311,6 @@ unit_tests:
         - {province: 'Prov I', date_bkk: '2026-12-22', source: 'archive', pm25_mean: null, stations_used: 0, hours_behind: null, status: 'missing'}
         - {province: 'Prov V', date_bkk: '2026-12-22', source: 'archive', pm25_mean: '30.0000000000000000', stations_used: 1, hours_behind: null, status: 'archive'}
 
-  - name: unit_first_day_from_ingested_at_not_date_bkk
-    description: A stale hour (date 2026-12-01) collected on 2026-12-21 17:30 UTC (BKK 12-22) starts the spine on 2026-12-22 only.
-    model: mart_province_day_candidate
-    overrides:
-      macros:
-        bkk_today: "'2026-12-22'::date"
-    given:
-      - input: ref('stg_air4thai_station_hour')
-        rows:
-          - {station_id: 'F1', hour_utc: '2026-12-01 05:00:00+00', date_bkk: '2026-12-01', pm25_raw: '10', ingested_at: '2026-12-21 17:30:00+00', n_versions: 1}
-      - input: ref('mart_station_day')
-        rows: []
-      - input: ref('clean_station_hour')
-        rows: []
-      - input: ref('clean_station_day_archive')
-        rows: []
-      - input: ref('dim_station')
-        rows:
-          - {station_id: 'F1', province: 'Prov F', station_type: 'FIXED', is_mobile: false}
-    expect:
-      rows:
-        - {province: 'Prov F', date_bkk: '2026-12-22', source: 'live', pm25_mean: null, stations_used: 0, hours_behind: 0, status: 'missing'}
-
   - name: unit_invalid_hours_do_not_count_toward_hours_behind
     description: A has 11 valid hours (0-10) and 3 invalid hours (13-15); B has 13 valid hours (0-12). Distinct valid hours = 13, so partial; only B reaches 12 valid hours.
     model: mart_province_day_candidate
@@ -341,9 +318,9 @@ unit_tests:
       macros:
         bkk_today: "'2026-12-22'::date"
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('collection_start')
         rows:
-          - {station_id: 'A', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '20', ingested_at: '2026-12-22 06:00:00+00', n_versions: 1}
+          - {first_day: '2026-12-22'}
       - input: ref('mart_station_day')
         rows:
           - {station_id: 'B', date_bkk: '2026-12-22', valid_hours: 13, pm25_mean: 40}

@@ -28,7 +28,7 @@ unit_tests:
   - name: unit_clean_flags_sentinel_minus_one
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '-1', n_versions: 1}
       - input: ref('sentinel_values')
@@ -45,7 +45,7 @@ unit_tests:
   - name: unit_clean_flags_negative_five
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '-5', n_versions: 1}
       - input: ref('sentinel_values')
@@ -62,7 +62,7 @@ unit_tests:
   - name: unit_clean_flags_dash_and_empty
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '-', n_versions: 1}
           - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '', n_versions: 1}
@@ -81,7 +81,7 @@ unit_tests:
   - name: unit_clean_999_is_sentinel_not_out_of_range
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '999', n_versions: 1}
       - input: ref('sentinel_values')
@@ -98,7 +98,7 @@ unit_tests:
   - name: unit_clean_1500_is_out_of_range
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '1500', n_versions: 1}
       - input: ref('sentinel_values')
@@ -115,7 +115,7 @@ unit_tests:
   - name: unit_clean_stuck_11_not_flagged
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
           - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
@@ -152,7 +152,7 @@ unit_tests:
   - name: unit_clean_stuck_12_flagged
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
           - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
@@ -192,7 +192,7 @@ unit_tests:
     description: Six identical hours, a missing hour, then six more. Twelve identical readings, but no run of 12 consecutive hours.
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
           - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
@@ -232,7 +232,7 @@ unit_tests:
     description: Six identical hours, a sentinel hour, then six more identical hours. The sentinel row is not part of any run.
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
           - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
@@ -290,7 +290,7 @@ unit_tests:
     description: Six hours of 20 then six hours of 21. Twelve hours, but the value changes, so no run of 12.
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
           - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
@@ -329,7 +329,7 @@ unit_tests:
   - name: unit_clean_numeric_sentinel_strings_flagged
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '-1.0', n_versions: 1}
           - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '999.0', n_versions: 1}
@@ -348,7 +348,7 @@ unit_tests:
   - name: unit_clean_padded_value_is_trimmed
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: ' 12 ', n_versions: 1}
       - input: ref('sentinel_values')
@@ -365,7 +365,7 @@ unit_tests:
   - name: unit_clean_1000_valid_and_1000_01_out_of_range
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '1000', n_versions: 1}
           - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '1000.01', n_versions: 1}
@@ -385,7 +385,7 @@ unit_tests:
     description: Twelve identical hours from 12:00 to 23:00 UTC. The BKK date changes at 17:00 UTC, and the run is still flagged.
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 12:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
           - {station_id: 'S1', hour_utc: '2026-12-20 13:00:00+00', date_bkk: '2026-12-20', pm25_raw: '20', n_versions: 1}
@@ -424,7 +424,7 @@ unit_tests:
   - name: unit_clean_12_x_1500_not_stuck
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '1500', n_versions: 1}
           - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '1500', n_versions: 1}
@@ -463,7 +463,7 @@ unit_tests:
   - name: unit_clean_12_x_999_not_stuck
     model: clean_station_hour
     given:
-      - input: ref('stg_air4thai_station_hour')
+      - input: ref('stg_air4thai_history_hour')
         rows:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '999', n_versions: 1}
           - {station_id: 'S1', hour_utc: '2026-12-20 01:00:00+00', date_bkk: '2026-12-20', pm25_raw: '999', n_versions: 1}
@@ -498,3 +498,197 @@ unit_tests:
         - {hour_utc: '2026-12-20 09:00:00+00', flag_stuck: false}
         - {hour_utc: '2026-12-20 10:00:00+00', flag_stuck: false}
         - {hour_utc: '2026-12-20 11:00:00+00', flag_stuck: false}
+
+  - name: unit_collection_start_is_min_clean_date
+    description: The spine starts at the earliest clean BKK day (a stale hour dated 12-01 counts), not at any ingest time.
+    model: collection_start
+    given:
+      - input: ref('clean_station_hour')
+        rows:
+          - {station_id: 'f1', hour_utc: '2026-12-01 05:00:00+00', date_bkk: '2026-12-01'}
+          - {station_id: 'f1', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22'}
+    expect:
+      rows:
+        - {first_day: '2026-12-01'}
+
+  - name: unit_collection_start_null_when_empty
+    description: No clean rows gives one row with a null first day (the mart spine is then empty).
+    model: collection_start
+    given:
+      - input: ref('clean_station_hour')
+        rows: []
+    expect:
+      rows:
+        - {first_day: null}
+
+  - name: unit_collection_start_survives_raw_retention
+    description: Clean rows from 70 days ago still give their day; the spine is not limited by the 60-day raw window.
+    model: collection_start
+    given:
+      - input: ref('clean_station_hour')
+        rows:
+          - {station_id: 'o1', hour_utc: '2026-10-14 05:00:00+00', date_bkk: '2026-10-14'}
+    expect:
+      rows:
+        - {first_day: '2026-10-14'}
+
+  - name: unit_recon_window_is_t_minus_23_to_t
+    description: History values equal their hour index 0..24; live at index 24 is 12.5. The window 1..24 gives 12.5 (abs_diff 0); T-24..T-1 would give 11.5 and T-24..T 12.0.
+    model: recon_live_vs_history
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'wa1', hour_utc: '2026-12-21 00:00:00+00', pm25_24h_rolling_raw: '12.5'}
+      - input: ref('clean_station_hour')
+        format: sql
+        rows: |
+          select 'wa1' as station_id,
+                 timestamptz '2026-12-20 00:00:00+00' + g.i * interval '1 hour' as hour_utc,
+                 g.i::numeric as pm25,
+                 true as is_valid
+          from generate_series(0, 24) as g(i)
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {station_id: 'wa1', hour_utc: '2026-12-21 00:00:00+00', live_rolling: 12.5, hist_mean_24h: 12.5, n_hist_hours: 24, abs_diff: '0.0', agrees: true}
+
+  - name: unit_recon_requires_18_hours
+    description: p1 has 17 valid hours in its window (no row); q1 has 18 (a row, mean 15.5 matches live 15.5).
+    model: recon_live_vs_history
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'p1', hour_utc: '2026-12-21 00:00:00+00', pm25_24h_rolling_raw: '16'}
+          - {station_id: 'q1', hour_utc: '2026-12-21 00:00:00+00', pm25_24h_rolling_raw: '15.5'}
+      - input: ref('clean_station_hour')
+        format: sql
+        rows: |
+          select s.station_id,
+                 timestamptz '2026-12-20 00:00:00+00' + g.i * interval '1 hour' as hour_utc,
+                 g.i::numeric as pm25,
+                 true as is_valid
+          from (values ('p1', 8), ('q1', 7)) as s(station_id, first_i)
+          cross join generate_series(0, 24) as g(i)
+          where g.i >= s.first_i
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {station_id: 'q1', hour_utc: '2026-12-21 00:00:00+00', hist_mean_24h: 15.5, n_hist_hours: 18, abs_diff: '0.0', agrees: true}
+
+  - name: unit_recon_disagreement_is_flagged
+    description: History mean 12.5 against live 17.5 is a difference of 5, beyond the 0.5 tolerance.
+    model: recon_live_vs_history
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'd1', hour_utc: '2026-12-21 00:00:00+00', pm25_24h_rolling_raw: '17.5'}
+      - input: ref('clean_station_hour')
+        format: sql
+        rows: |
+          select 'd1' as station_id,
+                 timestamptz '2026-12-20 00:00:00+00' + g.i * interval '1 hour' as hour_utc,
+                 g.i::numeric as pm25,
+                 true as is_valid
+          from generate_series(0, 24) as g(i)
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {station_id: 'd1', abs_diff: '5.0', agrees: false}
+
+  - name: unit_recon_ignores_sentinel_live_value
+    description: Live values -1, 999 and a dash are not comparable; no row comes out.
+    model: recon_live_vs_history
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'd1', hour_utc: '2026-12-21 00:00:00+00', pm25_24h_rolling_raw: '-1'}
+          - {station_id: 'd2', hour_utc: '2026-12-21 00:00:00+00', pm25_24h_rolling_raw: '999'}
+          - {station_id: 'd3', hour_utc: '2026-12-21 00:00:00+00', pm25_24h_rolling_raw: '-'}
+      - input: ref('clean_station_hour')
+        format: sql
+        rows: |
+          select s.station_id,
+                 timestamptz '2026-12-20 00:00:00+00' + g.i * interval '1 hour' as hour_utc,
+                 g.i::numeric as pm25,
+                 true as is_valid
+          from (values ('d1', 0), ('d2', 0), ('d3', 0)) as s(station_id, first_i)
+          cross join generate_series(0, 24) as g(i)
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows: []
+
+  - name: unit_recon_ignores_invalid_history_hours
+    description: Index 10 is invalid (500, is_valid false) and must not enter the mean. Valid mean is (300-10)/23 = 12.6 over 23 hours; including it would give 33.3.
+    model: recon_live_vs_history
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'i1', hour_utc: '2026-12-21 00:00:00+00', pm25_24h_rolling_raw: '12.5'}
+      - input: ref('clean_station_hour')
+        format: sql
+        rows: |
+          select 'i1' as station_id,
+                 timestamptz '2026-12-20 00:00:00+00' + g.i * interval '1 hour' as hour_utc,
+                 case when g.i = 10 then 500 else g.i end::numeric as pm25,
+                 g.i <> 10 as is_valid
+          from generate_series(0, 24) as g(i)
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {station_id: 'i1', hist_mean_24h: 12.6, n_hist_hours: 23, abs_diff: 0.1, agrees: true}
+
+  - name: unit_recon_matches_mixed_case_live_id
+    description: Live id 'AB1' (feed case) matches history id 'ab1' (lower-cased in staging); the output id is lower-case.
+    model: recon_live_vs_history
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'AB1', hour_utc: '2026-12-21 00:00:00+00', pm25_24h_rolling_raw: '12.5'}
+      - input: ref('clean_station_hour')
+        format: sql
+        rows: |
+          select 'ab1' as station_id,
+                 timestamptz '2026-12-20 00:00:00+00' + g.i * interval '1 hour' as hour_utc,
+                 g.i::numeric as pm25,
+                 true as is_valid
+          from generate_series(0, 24) as g(i)
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {station_id: 'ab1', hist_mean_24h: 12.5, n_hist_hours: 24, abs_diff: '0.0', agrees: true}

@@ -13,7 +13,7 @@ unit_tests:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', payload: '{"pm25": "25"}', ingested_at: '2026-12-20 01:00:00+00', poll_id: 2}
     expect:
       rows:
-        - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '25', n_versions: 2}
+        - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_24h_rolling_raw: '25', n_versions: 2}
 
   - name: unit_stg_bkk_date_boundary
     description: 17:00 UTC is the next Bangkok day (UTC+7).
@@ -26,7 +26,7 @@ unit_tests:
         rows: []
     expect:
       rows:
-        - {station_id: 'S1', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '20', n_versions: 1}
+        - {station_id: 'S1', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_24h_rolling_raw: '20', n_versions: 1}
 
   - name: unit_stg_later_ingested_at_beats_higher_poll_id
     description: The later ingested_at wins even when its poll_id is lower. Winner in the first payload table, loser in the revision table.
@@ -40,4 +40,46 @@ unit_tests:
           - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', payload: '{"pm25": "25"}', ingested_at: '2026-12-20 01:00:00+00', poll_id: 9}
     expect:
       rows:
-        - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '30', n_versions: 2}
+        - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_24h_rolling_raw: '30', n_versions: 2}
+
+  - name: unit_stg_history_latest_version_wins
+    description: Key A has two payloads (later ingested_at wins, n_versions 2); key B has one payload with a mixed-case id (lower-cased to 'sb', n_versions 1).
+    model: stg_air4thai_history_hour
+    given:
+      - input: source('raw', 'air4thai_history_hour')
+        rows:
+          - {station_id: 'sa', hour_utc: '2026-12-20 00:00:00+00', payload: '{"pm25": 20}', ingested_at: '2026-12-20 00:05:00+00', sync_id: 1}
+          - {station_id: 'Sb', hour_utc: '2026-12-20 00:00:00+00', payload: '{"pm25": 7.5}', ingested_at: '2026-12-20 00:05:00+00', sync_id: 1}
+      - input: source('raw', 'air4thai_history_revision')
+        rows:
+          - {station_id: 'sa', hour_utc: '2026-12-20 00:00:00+00', payload: '{"pm25": 25}', ingested_at: '2026-12-20 01:00:00+00', sync_id: 2}
+    expect:
+      rows:
+        - {station_id: 'sa', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '25', n_versions: 2}
+        - {station_id: 'sb', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '7.5', n_versions: 1}
+
+  - name: unit_stg_history_bkk_date_boundary
+    description: 17:00 UTC is the next Bangkok day (UTC+7), same rule as the live staging.
+    model: stg_air4thai_history_hour
+    given:
+      - input: source('raw', 'air4thai_history_hour')
+        rows:
+          - {station_id: 'sa', hour_utc: '2026-12-21 17:00:00+00', payload: '{"pm25": 20}', ingested_at: '2026-12-21 17:05:00+00', sync_id: 1}
+      - input: source('raw', 'air4thai_history_revision')
+        rows: []
+    expect:
+      rows:
+        - {station_id: 'sa', hour_utc: '2026-12-21 17:00:00+00', date_bkk: '2026-12-22', pm25_raw: '20', n_versions: 1}
+
+  - name: unit_stg_live_value_is_named_rolling
+    description: The live value is exposed under the name pm25_24h_rolling_raw; no pm25_raw column is produced.
+    model: stg_air4thai_station_hour
+    given:
+      - input: source('raw', 'air4thai_station_hour')
+        rows:
+          - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', payload: '{"pm25": "12.5"}', ingested_at: '2026-12-20 00:05:00+00', poll_id: 1}
+      - input: source('raw', 'air4thai_revision')
+        rows: []
+    expect:
+      rows:
+        - {station_id: 'S1', hour_utc: '2026-12-20 00:00:00+00', pm25_24h_rolling_raw: '12.5', n_versions: 1}

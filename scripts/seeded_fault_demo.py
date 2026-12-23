@@ -1,8 +1,8 @@
 """Seeded-fault demo, LOCAL ONLY (localhost:5433, database pm25): a bad feed batch must trip the gate.
 
 Usage: DATABASE_URL=postgresql://pm25:pm25@localhost:5433/pm25 python scripts/seeded_fault_demo.py
-Refuses any other host, port or database before connecting. Seeded rows (poll_id = -1) are
-deleted before and after; seeded results are recorded with seeded_fault = true.
+Refuses any other host, port or database before connecting. Seeded rows (sync_id = -1 in
+raw.air4thai_history_revision) are deleted before and after; seeded results are recorded with seeded_fault = true.
 """
 
 import json
@@ -25,7 +25,7 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 LOCAL_PORT = 5433
 MIN_RAW_ROWS = 100
-SEED_POLL = -1
+SEED_SYNC = -1
 RUN_RESULTS = ROOT / "dbt" / "target" / "run_results.json"
 RUNNER = [sys.executable, str(ROOT / "scripts" / "run_dbt.py"), "--target", "local", "--"]
 RECORDER = [sys.executable, str(ROOT / "scripts" / "record_dbt_run.py"), "--target", "local"]
@@ -119,19 +119,19 @@ def mart_checksum(conn) -> tuple[int, str]:
 
 def delete_seeded(conn) -> int:
     with conn.transaction():
-        return conn.execute("delete from raw.air4thai_revision where poll_id = %s", (SEED_POLL,)).rowcount
+        return conn.execute("delete from raw.air4thai_history_revision where sync_id = %s", (SEED_SYNC,)).rowcount
 
 
 def run(conn) -> None:
     # step 0: leftovers from an earlier interrupted run, then the gate precondition
     delete_seeded(conn)
     biggest_day = conn.execute(
-        f"select coalesce(max(n), 0) from (select count(*) as n from raw.air4thai_station_hour "
+        f"select coalesce(max(n), 0) from (select count(*) as n from raw.air4thai_history_hour "
         f"where {LATEST_3_DAYS} group by (hour_utc at time zone 'Asia/Bangkok')::date) as d"
     ).fetchone()[0]
     if biggest_day < MIN_RAW_ROWS:
-        raise Blocked(f"no BKK day in the last 3 has {MIN_RAW_ROWS} raw rows (largest: {biggest_day})")
-    report("0 guard and precondition", True, f"largest recent day has {biggest_day} raw rows")
+        raise Blocked(f"no BKK day in the last 3 has {MIN_RAW_ROWS} history rows (largest: {biggest_day})")
+    report("0 guard and precondition", True, f"largest recent day has {biggest_day} history rows")
 
     # step 1: real build, recorded immediately (each build overwrites run_results.json)
     run_dbt_build()
@@ -141,14 +141,14 @@ def run(conn) -> None:
     report("1 baseline build passes", baseline["status"] == "ok",
            f"status={baseline['status']} mart_rows={base_count} checksum={base_hash[:12]}")
 
-    # step 2: seeded bad batch, a later revision of every recent raw station-hour (wins in staging)
+    # step 2: seeded bad batch, a later revision of every recent history station-hour (wins in staging)
     with conn.transaction():
         inserted = conn.execute(
-            "insert into raw.air4thai_revision (station_id, hour_utc, payload, poll_id, ingested_at) "
+            "insert into raw.air4thai_history_revision (station_id, hour_utc, payload, sync_id, ingested_at) "
             f"select r.station_id, r.hour_utc, jsonb_set(r.payload, '{{pm25}}', '\"-1\"'), %s, now() "
-            f"from raw.air4thai_station_hour as r where {LATEST_3_DAYS} "
+            f"from raw.air4thai_history_hour as r where {LATEST_3_DAYS} "
             "on conflict do nothing",
-            (SEED_POLL,),
+            (SEED_SYNC,),
         ).rowcount
     report("2 seeded batch inserted", inserted > 0, f"rows={inserted}")
 

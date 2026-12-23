@@ -1,7 +1,8 @@
 -- Province-day rows with trust status (spec section 8). Archive covers its province-days; live fills the rest.
+-- Station ids: history-derived and live-derived ids (and dim_station) are compared lower-cased on both sides.
 with first_day as (
-    select (min(ingested_at) at time zone 'Asia/Bangkok')::date as d
-    from {{ ref('stg_air4thai_station_hour') }}
+    select first_day as d
+    from {{ ref('collection_start') }}
 ),
 
 mapped_stations as (
@@ -21,7 +22,7 @@ archive_days as (
         count(*) filter (where a.is_valid)::int as stations_used,
         avg(a.pm25) filter (where a.is_valid) as pm25_mean
     from {{ ref('clean_station_day_archive') }} as a
-    join mapped_stations as m on m.station_id = a.station_id
+    join mapped_stations as m on lower(m.station_id) = lower(a.station_id)
     group by m.province, a.date_bkk
 ),
 
@@ -32,10 +33,11 @@ spine as (
     cross join generate_series(f.d::timestamp, {{ bkk_today() }}::timestamp, interval '1 day') as g(d)
 ),
 
+-- hours_behind counts distinct valid hours of true one-hour readings (clean is built on history values)
 hour_counts as (
     select m.province, c.date_bkk, count(distinct c.hour_utc)::int as hours_behind
     from {{ ref('clean_station_hour') }} as c
-    join mapped_stations as m on m.station_id = c.station_id
+    join mapped_stations as m on lower(m.station_id) = lower(c.station_id)
     where c.is_valid
     group by m.province, c.date_bkk
 ),
@@ -43,7 +45,7 @@ hour_counts as (
 station_days as (
     select m.province, d.date_bkk, count(*)::int as stations_used, avg(d.pm25_mean) as station_mean
     from {{ ref('mart_station_day') }} as d
-    join mapped_stations as m on m.station_id = d.station_id
+    join mapped_stations as m on lower(m.station_id) = lower(d.station_id)
     group by m.province, d.date_bkk
 ),
 
