@@ -73,16 +73,14 @@ runs as (
     from steps
 ),
 
+-- window-only: a run's length is a partition count, so no self-join (the join planned as a nested loop)
 stuck_hours as (
-    select r.station_id, r.hour_utc
-    from runs as r
-    join (
-        select station_id, run_id
+    select station_id, hour_utc
+    from (
+        select station_id, hour_utc, count(*) over (partition by station_id, run_id) as run_len
         from runs
-        group by station_id, run_id
-        having count(*) >= 12
-    ) as long_runs
-        on long_runs.station_id = r.station_id and long_runs.run_id = r.run_id
+    ) as sized
+    where run_len >= 12
 ),
 
 with_flags as (

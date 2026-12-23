@@ -173,7 +173,7 @@ Supabase precondition, before the first incremental build: `clean.clean_station_
 Retention: `python scripts/apply_retention.py --target supabase --days 60 --execute` runs in `dbt-build.yml` after a successful record. Raw history rows are deleted only where clean holds the same (lower(station_id), hour_utc); live raw is deleted by age. Dry run by default, minimum 30 days, one transaction, idempotent.
 
 Predicate pushdown (M2, `EXPLAIN (ANALYZE)` of the compiled incremental query on `pm25_test`, 129,948 raw history rows, 30 days x 182 stations): the window predicate is pushed below `row_number()`. The raw scan on `air4thai_history_hour` carries `Filter: hour_utc >= ($5 - 24 h)` and read 22,022 rows, not 129,948. It is still a sequential scan, because the primary key leads with station_id and nothing indexes hour_utc alone. No restructure was needed.
-The same plan shows a nested loop over the stuck-run join (`HashAggregate` re-run per row, 22,022 loops), and the query took 21.6 s. The incremental run on `pm25_test` after the raw delete took 17.5 s for 17,654 rows. This is the likely cause of the 169.6 s run recorded below. Not changed in this round; a window-function count (`count(*) over (partition by station_id, run_id)`) without the join would remove it. Recheck on Supabase.
+The same plan shows a nested loop over the stuck-run join (`HashAggregate` re-run per row, 22,022 loops), and the query took 21.6 s. The incremental run on `pm25_test` after the raw delete took 17.5 s for 17,654 rows. This is the likely cause of the 169.6 s run recorded below. Fixed in the join-free commit below.
 
 Local runs (counts and checksums; clean checksum = md5 of ordered clean rows; mart checksum = md5 of ordered mart content columns):
 
@@ -192,3 +192,22 @@ Erosion check, as the brief defines it (M4, `pm25_test`): raw history OLDER than
 Seeded fault demo (`python scripts/seeded_fault_demo.py`, pm25): all steps PASS. Baseline mart 32,105 rows; seeded batch of 1,960 rows blocked by the valid-share gate (run recorded `blocked`, `seeded_fault = true`); mart unchanged; restored build PASS=84 and the mart matches the baseline checksum.
 
 Tests (final): `pytest` (non-integration) 167 passed, 56 deselected. Integration `pytest -o addopts="" -m integration` on `pm25_test`: 56 passed, including 9 retention tests (mixed-case ids for history hour and revision, history revision kept when missing from clean, plus the original seven). The integration fixtures drop the `raw`, `ref` and `ops` schemas of the database they run on, so they run only against `pm25_test`, never `pm25`; `pm25_test` is disposable and was emptied by that run.
+
+## Join-free stuck-run detection (before and after, pm25_test)
+
+The stuck-run join (`runs` joined to a grouped `runs`) planned as a nested loop with the grouped side re-run per row. The fix: the run length is `count(*) over (partition by station_id, run_id)` in a window, then `run_len >= 12`. Same flag semantics; the final left join to the stuck keys is unchanged.
+
+Population: `pm25_test`, 129,948 raw history rows (30 days x 182 stations, synthetic values with `setseed(0.5)`), rebuilt from scratch for each side. Counts and seconds only.
+
+| Measure | Before (join) | After (window) |
+|---|---|---|
+| `EXPLAIN (ANALYZE)` execution, incremental query | 21,643 ms | 120.6 ms |
+| Re-run of the same select, wall clock | 22.11 s | 0.18 s |
+| Nested loops in plan | 1 (grouped side re-run 22,022 times) | 0 |
+| Output rows of the incremental select | 17,654 | 17,654 (same ordered md5) |
+| First full build, clean model | 2.98 s (129,948 rows) | 3.06 s (129,948 rows) |
+| Clean checksum after first build | e3799144... | e3799144... (identical) |
+| Mart checksum after first build | 6eafb304... (34,103 rows) | 6eafb304... (identical) |
+| `dbt build --select clean_station_hour` | PASS=28 (21 unit tests, 6 data tests, model) | PASS=28, all unit tests unchanged |
+
+Full build after the change on the fresh population: PASS=85.
