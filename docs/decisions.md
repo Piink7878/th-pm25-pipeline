@@ -55,8 +55,8 @@ Spec section 8 says duplicates are "resolved by latest `ingested_at`". The build
 ## Archive units unverified
 The archive values are numeric and in range (the loader's checks on the local load found no out-of-range cells; the check output is not kept in the repo). The unit (assumed ug/m3) is not confirmed against the source.
 
-## Terms of use still unknown (blocks Part 5)
-No Air4Thai terms of use were found. This blocks public serving (Part 5), not collection.
+## Terms of use (reviewed 2026-12-24, Part 5)
+The DGA Open Government License (data.go.th datasets, which covers the yearly archive) permits republishing and derived works with a stated source and one fixed sentence. For the live Air4Thai feed and the history service no terms were found: the open item stays. The public app is therefore aggregates only, with attribution (the user's default for unclear terms). Details, quotes and the attribution wording: `docs/findings/terms.md`. Contacting the Pollution Control Department would close the open item.
 
 ## G2 re-scope
 G2 (idempotent loads) holds for raw within the 60-day raw window. A day or month older than that is rebuilt from the clean layer, not from raw. Raw is retained 60 days; the retention job is built in Part 4.
@@ -177,8 +177,8 @@ Evidence and queries: `docs/findings/history.md`, `docs/findings/dbt.md`; schedu
 ## Open items (as of 2026-12-24)
 Each item has its date or condition and what it blocks.
 - **GitHub dispatch token expiry, 2027-03-23.** Blocks the pg_cron dispatches after that date. Symptom: pg_cron still shows `succeeded`, but GitHub returns 401; check `net._http_response` status codes (only 200 or 204 is expected). Renewal steps: `docs/findings/scheduling.md`, "Token expiry".
-- **History service terms of use and rate limits: unknown.** Blocks Part 5 public serving, not collection. Mitigations in place: generic User-Agent, sequential requests, delay and cap (about 170 requests per sync, cap 250).
-- **Air4Thai terms of use: unknown.** Same blocking as above (Part 5 serving). `docs/findings/air4thai.md`.
+- **History service terms of use and rate limits: still not stated anywhere found (reviewed 2026-12-24, `docs/findings/terms.md`).** The public app is aggregates only with attribution; collection is unchanged. Mitigations in place: generic User-Agent, sequential requests, delay and cap (about 170 requests per sync, cap 250).
+- **Air4Thai terms of use: not found (reviewed 2026-12-24); the pcd.go.th footer reserves copyright.** The archive on data.go.th is under the DGA Open Government License. Same handling as above. `docs/findings/air4thai.md`.
 - **Air4Thai leaf certificate lapses 2026-12-29 07:32 UTC.** Polls then fail cleanly and are reported. TLS verification is never disabled; the bundle is refreshed only if the chain changes.
 - **Pinned intermediates expire 2027-03-12.** Refresh `certs/le-intermediates.pem` before that date, or verifying clients fail.
 - **Archive covers about 1.5 years.** Loaded: 2023-01-01 to 2023-06-30 and calendar 2024. Not loaded: 2023 H2, 2025, and the 2565 file (CE 2022). Blocks nothing hard, but the archive is not the full 1 to 2 years; load 2565 with `python scripts/backfill_archive.py --years 2565 --target supabase` if wanted.
