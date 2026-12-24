@@ -4,6 +4,7 @@ Errors leave this module as AppDataError carrying only the exception type name, 
 """
 
 import os
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -53,6 +54,8 @@ def _select(view: str, columns: list[str], dtypes: dict[str, str]) -> pd.DataFra
         with connect_app() as conn:
             rows = conn.execute(sql).fetchall()
     except Exception as exc:
+        # owner-only server log: view, type and SQLSTATE; never the message, which can carry a host or user
+        print(f"app data error: {view} {type(exc).__name__} sqlstate={getattr(exc, 'sqlstate', None)}", file=sys.stderr)
         raise AppDataError(type(exc).__name__) from None
     frame = pd.DataFrame(rows, columns=columns)
     for col, kind in dtypes.items():
