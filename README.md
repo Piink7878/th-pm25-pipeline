@@ -5,8 +5,9 @@
 
 [![ci](https://github.com/Piink7878/th-pm25-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/Piink7878/th-pm25-pipeline/actions/workflows/ci.yml)
 
-- Live app: [Live app](LIVE_APP_URL_PLACEHOLDER)
-- ![Public app screenshot](docs/img/app.png)
+- Live app: [th-pm25-pipeline.streamlit.app](https://th-pm25-pipeline.streamlit.app/)
+- ![Province PM2.5 tab](docs/img/app.png)
+- ![Pipeline reliability tab](docs/img/app-reliability.png)
 
 ## Architecture
 

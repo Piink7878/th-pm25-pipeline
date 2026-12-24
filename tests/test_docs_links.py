@@ -8,8 +8,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
 DOCS = ROOT / "docs"
-# paths the README points at before the controller adds them (Task 5 screenshot); nothing else may be missing
-ALLOWED_MISSING = {"docs/img/app.png"}
+# every path the README points at must exist
+ALLOWED_MISSING: set[str] = set()
 
 PATH = re.compile(r"(?:docs|sql)/[\w./-]+")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -46,8 +46,8 @@ def test_readme_paths_exist():
     assert not missing, f"README links to missing paths: {sorted(missing)}"
 
 
-def test_allowed_missing_is_only_the_screenshot():
-    assert ALLOWED_MISSING == {"docs/img/app.png"}
+def test_no_missing_path_is_allowed():
+    assert ALLOWED_MISSING == set()
 
 
 def test_docs_and_readme_have_no_leaks():

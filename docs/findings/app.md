@@ -49,3 +49,10 @@ Sweep over every other schema (including PUBLIC grants): selectable relations ex
 - Integration tests were not run for this check (no database access in Task 7).
 
 Redone from GitHub (2026-12-24): fresh `git clone` of `origin/master` at abf473b into a scratch directory, own venv, `pip install -r requirements.txt`, `pip check` clean, `pytest -m "not integration" -q`: 262 passed, 1 skipped, 65 deselected. CI run 51591673953 on the same commit: success. The documented docker, dbt and streamlit commands were not run in the clone.
+
+## Deployment record (Task 5)
+
+- Public URL: https://th-pm25-pipeline.streamlit.app/ (Streamlit Community Cloud, repo `Piink7878/th-pm25-pipeline`, branch `master`, main file `app/streamlit_app.py`). Deployed 2026-12-24; the reader DSN is only in the app's Streamlit secrets.
+- First deploy showed `ProgrammingError` on every section with no SQLSTATE: the secret was a malformed connection string (a client-side parse error, no server was reached). The user corrected the secret; the app then loaded. The app now logs view, error type and SQLSTATE (never the message) to the owner-only server log (commit `1612068`).
+- The user confirmed that both tabs show data and that the app opens without a login in a private window. An anonymous request with a cookie jar ends in HTTP 200 after Streamlit's three-step cookie redirect (a plain `curl` without cookies stops at a 303 to the login path, which is not a sign of a private app).
+- Screenshots: `docs/img/app.png` (Province PM2.5 tab, day 2026-12-23, as of 2026-12-24 21:52 ICT) and `docs/img/app-reliability.png` (Pipeline reliability tab: poll, history sync and dbt build tiles all fresh). They show aggregates only and no account details.
