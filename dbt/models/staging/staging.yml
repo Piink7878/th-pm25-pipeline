@@ -59,15 +59,15 @@ unit_tests:
         - {station_id: 'sb', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '7.5', n_versions: 1}
 
   - name: unit_stg_history_ties_break_on_latest_sync_id
-    description: Two history payloads with the same ingested_at; the higher sync_id wins (order by ingested_at desc, sync_id desc). The higher sync_id sits in the first table so a union-order result would fail.
+    description: Two history payloads with the same ingested_at; the higher sync_id wins (order by ingested_at desc, sync_id desc). The higher sync_id sits in the revision table (the later union branch), so dropping the tie-break would pick the lower one and fail.
     model: stg_air4thai_history_hour
     given:
       - input: source('raw', 'air4thai_history_hour')
         rows:
-          - {station_id: 'sa', hour_utc: '2026-12-20 00:00:00+00', payload: '{"pm25": 30}', ingested_at: '2026-12-20 01:00:00+00', sync_id: 5}
+          - {station_id: 'sa', hour_utc: '2026-12-20 00:00:00+00', payload: '{"pm25": 25}', ingested_at: '2026-12-20 01:00:00+00', sync_id: 4}
       - input: source('raw', 'air4thai_history_revision')
         rows:
-          - {station_id: 'sa', hour_utc: '2026-12-20 00:00:00+00', payload: '{"pm25": 25}', ingested_at: '2026-12-20 01:00:00+00', sync_id: 4}
+          - {station_id: 'sa', hour_utc: '2026-12-20 00:00:00+00', payload: '{"pm25": 30}', ingested_at: '2026-12-20 01:00:00+00', sync_id: 5}
     expect:
       rows:
         - {station_id: 'sa', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '30', n_versions: 2}

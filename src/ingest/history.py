@@ -261,7 +261,10 @@ def run_sync(
         status, error_type = "failed", type(exc).__name__
     except BaseException as exc:
         # Ctrl-C or SystemExit must not leave the row 'running'; the interrupt still propagates
-        finish("failed", type(exc).__name__)
+        try:
+            finish("failed", type(exc).__name__)
+        except Exception:
+            pass  # a broken connection must not mask the interrupt
         raise
 
     if status != "failed" and (capped or stopped_for_time):
