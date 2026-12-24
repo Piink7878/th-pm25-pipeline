@@ -1,6 +1,8 @@
 # Pinned to the versions tested on Python 3.11 (the .venv and CI). Bump deliberately and rerun pytest.
 requests==2.34.2
 pandas==3.1.2
+pyyaml==6.0.5
+streamlit==1.69.0
 psycopg[binary]==3.3.10
 pytest==9.2.0
 certifi==2026.11.20

@@ -2,7 +2,7 @@ import pytest
 from psycopg.conninfo import conninfo_to_dict
 
 from scripts import run_dbt
-from src.db import connect_kwargs
+from src.db import DbError, connect_kwargs
 
 LOCAL_DSN = "postgresql://pm25:pm25@localhost:5433/pm25"
 REMOTE_DSN = "postgresql://postgres.abcref:s3cret@db.example.invalid:6543/postgres"
@@ -170,3 +170,17 @@ def test_child_env_forces_utf8_and_unicode_output_passes_through(monkeypatch, ca
     assert run_dbt.main(["--", "seed"]) == 0
     assert seen["PYTHONIOENCODING"] == "utf-8"
     assert "\u0e2d\u0e48\u0e32\u0e19 \u2192 ok" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("mode", ["disable", "allow", "prefer"])
+def test_build_env_rejects_insecure_sslmode_for_remote_host(monkeypatch, mode):
+    with pytest.raises(DbError):
+        run_dbt.build_env(REMOTE_DSN + f"?sslmode={mode}")
+    monkeypatch.setenv("PM25_SSLMODE", mode)
+    with pytest.raises(DbError):
+        run_dbt.build_env(REMOTE_DSN)
+
+
+def test_build_env_insecure_sslmode_is_fine_for_local_host(monkeypatch):
+    monkeypatch.setenv("PM25_SSLMODE", "disable")
+    assert run_dbt.build_env(LOCAL_DSN)["DBT_SSLMODE"] == "prefer"

@@ -1,6 +1,6 @@
 import pytest
 
-from src.db import connect_kwargs
+from src.db import DbError, connect_kwargs
 
 
 @pytest.fixture(autouse=True)
@@ -42,3 +42,18 @@ def test_connect_kwargs_env_sslmode_overrides_dsn(monkeypatch):
     monkeypatch.setenv("PM25_SSLROOTCERT", "ca.pem")
     url = "postgresql://u:p@db.example.com:5432/postgres?sslmode=require"
     assert connect_kwargs(url) == {"sslmode": "verify-ca", "sslrootcert": "ca.pem"}
+
+
+@pytest.mark.parametrize("mode", ["disable", "allow", "prefer"])
+def test_connect_kwargs_rejects_insecure_sslmode_for_remote_host(monkeypatch, mode):
+    url = f"postgresql://u:p@db.example.com:5432/postgres?sslmode={mode}"
+    with pytest.raises(DbError):
+        connect_kwargs(url)
+    monkeypatch.setenv("PM25_SSLMODE", mode)
+    with pytest.raises(DbError):
+        connect_kwargs("postgresql://u:p@db.example.com:5432/postgres")
+
+
+def test_connect_kwargs_insecure_sslmode_is_allowed_for_local_host(monkeypatch):
+    monkeypatch.setenv("PM25_SSLMODE", "disable")
+    assert connect_kwargs("postgresql://pm25:pm25@localhost:5433/pm25") == {}

@@ -1,0 +1,110 @@
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+import pytest
+import yaml
+
+from app import render
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _row(**kw):
+    base = {"province": "P", "date_bkk": "2026-12-20", "source": "live", "pm25_mean": 20.0,
+            "status": "complete", "hours_behind": 23, "stations_used": 3, "day_closed": True}
+    return pd.Series({**base, **kw})
+
+
+def _frame(rows):
+    return pd.DataFrame(rows, columns=["province", "date_bkk", "source", "pm25_mean", "status",
+                                       "hours_behind", "stations_used", "day_closed"])
+
+
+def test_badge_marks_open_day_provisional():
+    assert "provisional" in render.badge("complete", day_closed=False)
+    assert "provisional" not in render.badge("complete", day_closed=True)
+    assert render.badge("missing", True) == render.STATUS_LABELS["missing"]
+
+
+def test_series_keeps_missing_days_as_gaps():
+    days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]
+    present = [days[0], days[2], days[4]]
+    df = _frame([("P", d, "live", 10.0, "complete", 23, 2, True) for d in present])
+    out = render.province_series(df, "P", days=5)
+    assert len(out) == 5
+    absent = out[~out["date_bkk"].isin(pd.to_datetime(present))]
+    assert len(absent) == 2
+    assert absent["pm25_mean"].isna().all()
+    assert (absent["status"] == "missing").all()
+    assert not (out["pm25_mean"] == 0).any()
+
+
+def test_series_absent_days_are_not_provisional():
+    df = _frame([("P", "2026-12-05", "live", 10.0, "partial", 14, 1, False)])
+    out = render.province_series(df, "P", days=3)
+    assert render.badge(out.iloc[-1]["status"], out.iloc[-1]["day_closed"]).endswith("provisional")
+
+
+def test_trust_text_names_hours_and_stations():
+    text = render.trust_text(_row(hours_behind=23, stations_used=3, source="live"))
+    assert "23" in text and "3 stations" in text and "live" in text
+
+
+def test_trust_text_singular_station():
+    assert "1 station," in render.trust_text(_row(stations_used=1))
+
+
+def test_latest_closed_day_ignores_open_day():
+    df = _frame([
+        ("P", "2026-12-22", "live", 10.0, "complete", 23, 2, True),
+        ("P", "2026-12-23", "live", 11.0, "partial", 14, 2, True),
+        ("P", "2026-12-24", "live", 5.0, "partial", 3, 1, False),
+    ])
+    assert render.latest_closed_day(df) == date(2026, 12, 23)
+
+
+def test_latest_closed_day_none_when_empty():
+    assert render.latest_closed_day(_frame([])) is None
+
+
+@pytest.mark.parametrize(
+    "age, expected",
+    [(None, "unknown"), (0, "fresh"), (75, "fresh"), (75.5, "late"), (360, "late"), (360.1, "stale")],
+)
+def test_freshness_state_thresholds(age, expected):
+    assert render.freshness_state(age, warn=75, error=360) == expected
+
+
+def test_thresholds_match_dbt_sources():
+    sources = yaml.safe_load((ROOT / "dbt/models/staging/sources.yml").read_text(encoding="utf-8"))
+    ops = {t["name"]: t for s in sources["sources"] if s["name"] == "ops" for t in s["tables"]}
+    minutes = {"minute": 1, "hour": 60}
+
+    def pair(table):
+        fresh = ops[table]["freshness"]
+        return (fresh["warn_after"]["count"] * minutes[fresh["warn_after"]["period"]],
+                fresh["error_after"]["count"] * minutes[fresh["error_after"]["period"]])
+
+    assert render.THRESHOLDS["poll"] == pair("poll_log")
+    assert render.THRESHOLDS["history"] == pair("history_sync_log")
+    assert render.THRESHOLDS["dbt"] == (36 * 60, 72 * 60)
+
+
+def test_province_chart_spec_has_a_row_per_day_and_null_for_missing():
+    df = _frame([("P", "2026-12-01", "live", 10.0, "complete", 23, 2, True),
+                 ("P", "2026-12-03", "live", 12.5, "partial", 14, 2, True)])
+    spec = render.province_chart_spec(render.province_series(df, "P", days=3))
+    values = spec["data"]["values"]
+    assert len(values) == 3
+    assert values[1]["pm25_mean"] is None and values[1]["status"] == "missing"
+    assert values[2]["pm25_mean"] == 12.5 and values[2]["status"] == "partial"
+
+
+def test_status_ttl_is_at_most_60s():
+    assert render.STATUS_TTL <= 60
+    assert render.DATA_TTL == 300
+
+
+def test_attribution_is_a_nonempty_string():
+    assert isinstance(render.ATTRIBUTION, str) and render.ATTRIBUTION

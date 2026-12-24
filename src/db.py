@@ -5,31 +5,42 @@ from psycopg.conninfo import conninfo_to_dict
 
 DEFAULT_URL = "postgresql://pm25:pm25@localhost:5432/pm25"
 LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1"}
+INSECURE_SSLMODES = {"disable", "allow", "prefer"}
 
 
 class DbError(Exception):
     pass
 
 
-def connect_kwargs(dsn: str) -> dict:
-    """Extra connect() arguments for a remote host: TLS, verified when PM25_SSLROOTCERT is set.
+def tls_kwargs(dsn: str, rootcert: str = "", force_verify: bool = False) -> dict:
+    """Extra connect() arguments for a remote host. The one TLS rule: connect_kwargs, build_env and connect_app.
 
-    PM25_SSLMODE overrides a DSN sslmode; build_env in scripts/run_dbt.py uses the same rule.
+    A remote host never gets disable/allow/prefer, from the DSN or from PM25_SSLMODE (DbError).
+    force_verify (the app) ignores both and uses verify-full with rootcert. Local hosts get no extras.
     """
     params = conninfo_to_dict(dsn)
     hosts = str(params.get("host", "")).split(",")
     remote = any(h not in LOCAL_HOSTS and not h.startswith("/") for h in hosts)
     if not remote:
         return {}
-    rootcert = os.environ.get("PM25_SSLROOTCERT", "")
+    if force_verify:
+        return {"sslmode": "verify-full", "sslrootcert": rootcert}
+    env_mode = os.environ.get("PM25_SSLMODE", "")
+    if (env_mode or params.get("sslmode", "")) in INSECURE_SSLMODES:
+        raise DbError("insecure sslmode refused for a remote host")
     kwargs = {}
     if rootcert:
         kwargs["sslrootcert"] = rootcert
-    if os.environ.get("PM25_SSLMODE"):
-        kwargs["sslmode"] = os.environ["PM25_SSLMODE"]
+    if env_mode:
+        kwargs["sslmode"] = env_mode
     elif "sslmode" not in params:
         kwargs["sslmode"] = "verify-full" if rootcert else "require"
     return kwargs
+
+
+def connect_kwargs(dsn: str) -> dict:
+    """tls_kwargs with the root cert from PM25_SSLROOTCERT (verified TLS when it is set)."""
+    return tls_kwargs(dsn, os.environ.get("PM25_SSLROOTCERT", ""))
 
 
 def connect(url: str | None = None) -> psycopg.Connection:
