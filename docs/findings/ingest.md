@@ -73,7 +73,7 @@ Gate for Part 3: superseded (Part 4). Verdict: the live `value` is a 24-hour rol
 - Supabase: archive run 2 (re-run) reports `unchanged` 15272 (2566) and 34420 (2567), table above. Query Q5: 49692 rows, 0 duplicate `(station_id, date_bkk)`.
 - Live back-to-back polls: run 51154244678 inserted 181 (all at 19:00 UTC except 21 older hours); run 51170010395 inserted 160, existing 21, conflicting 0. Query Q6 shows the 160 inserted rows are all newer than the same station's poll-1 hour (0 of 160 joined stations went backwards), and they sit at 20:00 (39) and 21:00 (121). The 21 existing are the 21 stations whose poll-1 hour was older than 19:00 (11 at 16:00, 4 at 10:00, 6 singles). This matches the counts; it is inferred, because existing rows are not logged per row.
 - The 21 existing are 12% of the stations, not a high share. The brief's "rows_existing high" expectation applies to 30-minute back-to-back polls, which need the scheduled runs (resolved in Part 4: pg_cron dispatch, see scheduling.md). The two manual runs were 75 minutes apart, so most stations had advanced.
-- Verdict: the archive path shows the re-run change-nothing result on Supabase. The live path shows it only through the stub test and one re-poll with 21 existing and 0 conflicting. The scheduled runs (PENDING above) are still needed for the live exit check.
+- Verdict: the archive path shows the re-run change-nothing result on Supabase. The live path shows it only through the stub test and one re-poll with 21 existing and 0 conflicting. The scheduled-run evidence for the live exit check came in Part 4 (see scheduling.md).
 
 ## Open items
 

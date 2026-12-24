@@ -46,8 +46,8 @@ Every number links to an Actions run, a query in `sql/queries/reliability.sql`, 
 
 | Metric | Value | Evidence |
 |---|---|---|
-| pg_cron dispatch of `ingest-live` | 38 of 38 slots succeeded, 2026-12-23 13:37 to 2026-12-24 08:07 UTC, about 1 s after each slot | [scheduling.md, Measurements](docs/findings/scheduling.md); `cron_runs_by_day` |
-| GitHub `schedule` alone, same job | 2 of 23 slots, 2026-12-22 20:07 to 2026-12-23 07:07 UTC | [scheduling.md, baseline](docs/findings/scheduling.md); `polls_by_trigger_by_day` |
+| pg_cron dispatch of `ingest-live` | 38 of 38 slots succeeded, 2026-12-23 13:37 to 2026-12-24 08:07 UTC, slot hit counted from the cron run record | [scheduling.md, Measurements](docs/findings/scheduling.md) |
+| GitHub `schedule` alone, same job | 2 of 23 slots, 2026-12-22 20:07 to 2026-12-23 07:07 UTC | [scheduling.md, baseline](docs/findings/scheduling.md) (counted with `gh run list`) |
 | First pg_cron history sync | [Actions run 51489998296](https://github.com/Piink7878/th-pm25-pipeline/actions/runs/51489998296), success | [scheduling.md, cutover log](docs/findings/scheduling.md) |
 | First incremental dbt build | [Actions run 51500885552](https://github.com/Piink7878/th-pm25-pipeline/actions/runs/51500885552): 71 tests passed, 0 failed, 0 warned, freshness pass, `clean_station_hour` INSERT 0 18126 in 3.77 s | [scheduling.md, cutover log](docs/findings/scheduling.md); `dbt_runs_by_day` |
 | Reader role and `app` views on Supabase | [Actions run 51584483190](https://github.com/Piink7878/th-pm25-pipeline/actions/runs/51584483190) created the role and the five views | [decisions.md, reader role](docs/decisions.md) |
@@ -63,6 +63,7 @@ Operations dates (certificate, token, intermediates, retention review) are in [d
 Models and sources, generated from the dbt manifest by `scripts/dbt_lineage.py` (output: [docs/img/lineage.md](docs/img/lineage.md)). Regenerate with a parse only, no database build:
 
 ```sh
+export DATABASE_URL=postgresql://pm25:pm25@localhost:5433/pm25   # parse still needs a DSN; it opens no connection
 python scripts/run_dbt.py --target local -- parse
 python scripts/dbt_lineage.py
 ```
@@ -142,7 +143,7 @@ Fresh clone, then the unit tests (no database needed):
 git clone https://github.com/Piink7878/th-pm25-pipeline.git
 cd th-pm25-pipeline
 python -m venv .venv
-.venv/Scripts/activate        # Windows; on macOS/Linux: source .venv/bin/activate
+.venv/Scripts/activate        # Windows (cmd/PowerShell); in sh use: source .venv/Scripts/activate (Windows) or .venv/bin/activate
 pip install -r requirements.txt
 pytest
 ```
@@ -157,7 +158,7 @@ export DATABASE_URL=postgresql://pm25:pm25@localhost:5433/pm25
 pytest -m integration                         # wipes raw, ref and ops: use a disposable database
 python scripts/run_dbt.py --target local -- seed
 python scripts/run_dbt.py --target local -- build
-streamlit run app/streamlit_app.py            # reads APP_DB_URL (the reader role's DSN)
+streamlit run app/streamlit_app.py            # reads APP_DB_URL; locally use the owner DSN above, the reader role is NOLOGIN until you enable it
 ```
 
 Python does not read `.env`; export the variables in the shell.
@@ -171,9 +172,9 @@ The app is checked the way a reader would use it. `tests/test_app_smoke.py` open
 - **History depth is measured on one station.** The 144 h recovery bound is not proven for every station ([decisions.md, open items](docs/decisions.md)).
 - **Archive covers about 1.5 years** (2023-01-01 to 2023-06-30 and 2024). 2023 H2 and 2025 are not loaded, so those days have no province-day values.
 - **The live value is a 24-hour rolling mean.** It is used only for reconciliation and coverage, never published as an hour ([decisions.md, verdict](docs/decisions.md)).
-- **Terms of use:** no licence or rate-limit statement was found for the Air4Thai live feed or the history service. The app therefore shows aggregates only, with attribution. Archive data is under the DGA Open Government License. Details: [docs/findings/terms.md](docs/findings/terms.md).
-- **Community Cloud sleeps idle apps.** The first visit after a quiet period may take a moment; there is no keep-alive job ([decisions.md, decision 6](docs/decisions.md)).
+- **Terms of use:** no licence or rate-limit statement was found for the Air4Thai live feed or the history service. The app therefore shows aggregates only, with attribution. The archive datasets are published on data.go.th, whose DGA Open Government License is expected to apply (the licence label was not re-confirmed on the dataset page). Details: [docs/findings/terms.md](docs/findings/terms.md).
+- **Community Cloud sleeps idle apps.** The first visit after a quiet period may take a moment; there is no keep-alive job (Part 5 plan, decision on hosting).
 - **Not a measure of sensor accuracy.** The pipeline measures collection, coverage and agreement between two feeds, not whether a sensor is right.
-- **Hourly batch, not real-time.** Live polls run at :07 and :37, history syncs at 02:17 and 14:17 UTC, and the build at 03:30 UTC.
-- **Retention limits.** Raw is kept 60 days; revisions later than the 96 h reprocess window are not reflected in clean. The clean layer grows, and the 250 MB gate is reached after about 13 months at this retention ([storage.md](docs/findings/storage.md)).
+- **Hourly batch, not real-time.** Live polls run at :07 and :37, history syncs at 02:17 and 14:17 UTC, and the build at 03:30 UTC. GitHub `schedule` backstops run at 05:17 and 17:17 (history) and 09:30 (build).
+- **Retention limits.** Raw is kept 60 days; revisions later than the 96 h reprocess window are not reflected in clean. The clean layer grows, and the 250 MB gate is reached after about 13 months at this retention ([storage.md](docs/findings/storage.md)). The 12-month figure is a local projection that leaves out both revision tables, late-arrival raw rows and dead tuples, and it holds only while `recon_live_vs_history` stays a view (as a table it would be about 261 MB, over the gate); headroom is about 9 MB.
 - **No in-band alarm for a dead build.** Freshness is checked inside the build; a build that never starts is caught only by the GitHub backstop or a manual check.

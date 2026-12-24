@@ -1,7 +1,7 @@
 """Write a mermaid graph of the dbt models and sources from dbt/target/manifest.json (no data).
 
 Usage: python scripts/dbt_lineage.py [--manifest PATH] [--out PATH]
-The manifest comes from `python scripts/run_dbt.py --target local -- parse` (parse only, no database needed).
+The manifest comes from `python scripts/run_dbt.py --target local -- parse` (parse only; needs a DSN set but opens no connection).
 """
 
 import argparse
