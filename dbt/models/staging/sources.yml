@@ -36,3 +36,4 @@ sources:
         freshness:
           warn_after: {count: 18, period: hour}
           error_after: {count: 36, period: hour}
+      - name: dbt_run

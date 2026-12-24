@@ -1,0 +1,42 @@
+version: 2
+
+models:
+  - name: app_province_day
+    columns:
+      - name: province
+        data_tests:
+          - not_null
+      - name: date_bkk
+        data_tests:
+          - not_null
+      - name: source
+        data_tests:
+          - not_null
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['complete', 'partial', 'missing', 'archive']
+  - name: app_collection_day
+    columns:
+      - name: date_bkk
+        data_tests:
+          - not_null
+          - unique
+  - name: app_rejections_day
+    columns:
+      - name: date_bkk
+        data_tests:
+          - not_null
+  - name: app_source_coverage_day
+    columns:
+      - name: date_bkk
+        data_tests:
+          - not_null
+          - unique
+  - name: app_pipeline_status
+    columns:
+      - name: as_of
+        data_tests:
+          - not_null

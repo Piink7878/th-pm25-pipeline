@@ -39,7 +39,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run tests (includes the integration tests against the service container)
-        run: pytest -o addopts=""
+        run: pytest -o addopts="" -m "not needs_dbt"
 
   dbt-build:
     # empty migrated database: unit tests need the parent relations, build creates them in DAG order
@@ -81,6 +81,9 @@ jobs:
 
       - name: dbt build (empty database)
         run: python scripts/run_dbt.py --target local -- build
+
+      - name: App reader role and app views (needs the built database)
+        run: pytest -o addopts="" -m needs_dbt tests/test_app_role.py
 
   secret-scan:
     runs-on: ubuntu-latest

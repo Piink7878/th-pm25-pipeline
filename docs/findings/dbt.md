@@ -211,3 +211,19 @@ Population: `pm25_test`, 129,948 raw history rows (30 days x 182 stations, synth
 | `dbt build --select clean_station_hour` | PASS=28 (21 unit tests, 6 data tests, model) | PASS=28, all unit tests unchanged |
 
 Full build after the change on the fresh population: PASS=85.
+
+## Part 5, Task 2: reader role and app views
+
+Migration `sql/005_app_reader_role.sql` creates the NOLOGIN role `pm25_reader` (connection limit 5, `statement_timeout = 10s`) and the `app` schema. dbt builds the five `app` views as views and grants `select` to the role. The role has no password; the owner sets LOGIN by hand.
+
+Local `pm25` (localhost:5433), `python -m src.migrate` (005 applied), `dbt seed` (PASS=2), full `dbt build` (PASS=103, ERROR=0). Row counts after the build (counts only; the local database holds 4 days of collection):
+
+| View | Rows |
+|---|---|
+| `app.app_province_day` | 32,105 (archive 31,809, complete 88, partial 1, missing 207) |
+| `app.app_collection_day` | 4 |
+| `app.app_rejections_day` | 0 |
+| `app.app_source_coverage_day` | 4 |
+| `app.app_pipeline_status` | 1 (no ok poll and no ok history sync on this database; one ok dbt run) |
+
+Tests: `tests/test_app_role.py` on `pm25_test` (CI: `needs_dbt`, run after `dbt build`): 6 passed. Unit suite (non-integration) 185 passed.

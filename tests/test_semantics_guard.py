@@ -10,7 +10,8 @@ ALLOWED_LIVE_READERS = {
 }
 # the live source tables may be named only by the live staging model (sources.yml is YAML, not scanned)
 LIVE_SOURCE_NAMES = ("air4thai_station_hour", "air4thai_revision")
-ALLOWED_LIVE_SOURCE_READERS = {"stg_air4thai_station_hour.sql"}
+# app_collection_day counts live revision rows per day (no values), for the public collection tile
+ALLOWED_LIVE_SOURCE_READERS = {"stg_air4thai_station_hour.sql", "app_collection_day.sql"}
 LIVE_SOURCE_REF = re.compile(
     r"source\(\s*'[^']+'\s*,\s*'(" + "|".join(LIVE_SOURCE_NAMES) + r")'\s*\)"
 )

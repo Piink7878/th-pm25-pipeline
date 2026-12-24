@@ -22,6 +22,11 @@ models:
     mart:
       +materialized: table
       +schema: mart
+    app:
+      +materialized: view
+      +schema: app
+      +grants:
+        select: ['pm25_reader']
 vars:
   reprocess_hours: 96
 
