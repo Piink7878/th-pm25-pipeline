@@ -17,7 +17,7 @@
 
 - The mart column `hours_behind` counts distinct valid hours in the Bangkok day, not hours behind. Task 4's legend and trust text must say "N of 24 hours with valid readings".
 - Status wording: `missing` is "too few valid hours or no station"; `complete` 22+ valid hours, `partial` 12-21 (from the mart thresholds).
-- Attribution wording is a placeholder in `app/render.py` (`ATTRIBUTION`); Task 4 sets the verbatim text from `docs/findings/terms.md`.
+- Attribution wording in `app/render.py` (`ATTRIBUTION`) is the verbatim text from `docs/findings/terms.md`.
 
 ## Page (Part 5, Task 4)
 
@@ -56,3 +56,8 @@ Redone from GitHub (2026-12-24): fresh `git clone` of `origin/master` at abf473b
 - First deploy showed `ProgrammingError` on every section with no SQLSTATE: the secret was a malformed connection string (a client-side parse error, no server was reached). The user corrected the secret; the app then loaded. The app now logs view, error type and SQLSTATE (never the message) to the owner-only server log (commit `1612068`).
 - The user confirmed that both tabs show data and that the app opens without a login in a private window. An anonymous request with a cookie jar ends in HTTP 200 after Streamlit's three-step cookie redirect (a plain `curl` without cookies stops at a 303 to the login path, which is not a sign of a private app).
 - Screenshots: `docs/img/app.png` (Province PM2.5 tab, day 2026-12-23, as of 2026-12-24 21:52 ICT) and `docs/img/app-reliability.png` (Pipeline reliability tab: poll, history sync and dbt build tiles all fresh). They show aggregates only and no account details.
+
+## Final review checks (Part 5)
+
+- `net.http_*` privileges (2026-12-24, owner connection, booleans only): `has_function_privilege('pm25_reader', ...)` is true for `http_get`, `http_post`, `http_delete` and `http_collect_response`. The grant is to PUBLIC by `supabase_admin`; a revoke by `postgres` in a rolled-back transaction did not change it. Recorded with the queue exposure in `docs/decisions.md` (reader role and the pg_net exposure).
+- The public page labels the mart's `live` tag as "hourly history service", because those values come from `clean_station_hour` (history feed); the live feed is used only for reconciliation.

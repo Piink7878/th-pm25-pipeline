@@ -74,7 +74,9 @@ def test_trust_text_archive_day_has_no_hour_count():
 
 def test_trust_text_names_hours_and_stations():
     text = render.trust_text(_row(hours_behind=23, stations_used=3, source="live"))
-    assert "23" in text and "3 stations" in text and "live" in text
+    assert "23" in text and "3 stations" in text
+    # the mart tags these days 'live', but the hourly values come from the history service
+    assert "hourly history service" in text and "live" not in text
 
 
 def test_trust_text_singular_station():
@@ -161,3 +163,15 @@ def test_province_chart_spec_marks_open_day_provisional():
 def test_status_labels_use_the_legend_wording():
     assert "22+ of 24 hours with valid readings" in render.STATUS_LABELS["complete"]
     assert "12-21 of 24 hours with valid readings" in render.STATUS_LABELS["partial"]
+
+
+def test_legend_meanings_match_the_status_labels():
+    meanings = dict(render.LEGEND)
+    for status in ("complete", "partial", "archive"):
+        assert meanings[status] in render.STATUS_LABELS[status]
+    assert meanings["missing"].split(":")[0] in render.STATUS_LABELS["missing"]
+    assert [k for k, _ in render.LEGEND] == ["complete", "partial", "missing", "archive", "provisional"]
+
+
+def test_unit_note_names_the_unit_and_its_basis():
+    assert "µg/m³" in render.UNIT_NOTE and "not independently confirmed" in render.UNIT_NOTE

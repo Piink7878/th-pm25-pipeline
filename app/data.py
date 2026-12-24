@@ -53,14 +53,14 @@ def _select(view: str, columns: list[str], dtypes: dict[str, str]) -> pd.DataFra
     try:
         with connect_app() as conn:
             rows = conn.execute(sql).fetchall()
+        frame = pd.DataFrame(rows, columns=columns)
+        for col, kind in dtypes.items():
+            # numeric comes back as Decimal for numeric columns; a typed frame also holds for an empty result
+            frame[col] = pd.to_datetime(frame[col]) if kind == "date" else pd.to_numeric(frame[col]).astype(kind)
     except Exception as exc:
         # owner-only server log: view, type and SQLSTATE; never the message, which can carry a host or user
         print(f"app data error: {view} {type(exc).__name__} sqlstate={getattr(exc, 'sqlstate', None)}", file=sys.stderr)
         raise AppDataError(type(exc).__name__) from None
-    frame = pd.DataFrame(rows, columns=columns)
-    for col, kind in dtypes.items():
-        # numeric comes back as Decimal for numeric columns; a typed frame also holds for an empty result
-        frame[col] = pd.to_datetime(frame[col]) if kind == "date" else pd.to_numeric(frame[col]).astype(kind)
     return frame
 
 

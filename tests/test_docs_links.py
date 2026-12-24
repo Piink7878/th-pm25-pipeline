@@ -8,8 +8,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
 DOCS = ROOT / "docs"
-# every path the README points at must exist
-ALLOWED_MISSING: set[str] = set()
 
 PATH = re.compile(r"(?:docs|sql)/[\w./-]+")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -39,15 +37,9 @@ def test_readme_paths_exist():
     missing = []
     for raw in set(PATH.findall(README.read_text(encoding="utf-8"))):
         rel = raw.rstrip(".")
-        if rel in ALLOWED_MISSING:
-            continue
         if not (ROOT / rel).exists():
             missing.append(rel)
     assert not missing, f"README links to missing paths: {sorted(missing)}"
-
-
-def test_no_missing_path_is_allowed():
-    assert ALLOWED_MISSING == set()
 
 
 def test_docs_and_readme_have_no_leaks():

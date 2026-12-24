@@ -193,3 +193,23 @@ def test_app_scrubs_host_text_from_a_real_loader_error(monkeypatch):
     assert len(at.error) >= 1
     assert "db.example.supabase.co" not in text and "203.0.113.5" not in text
     assert "OperationalError" in text
+
+
+def test_app_shows_legend_unit_note_and_one_status_load(loaders, monkeypatch):
+    calls = []
+    real = data.load_pipeline_status
+    monkeypatch.setattr(data, "load_pipeline_status", lambda: calls.append(1) or real())
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert not at.exception
+    assert render.UNIT_NOTE in _text(at)
+    assert all(meaning in at.markdown[i].value for _, meaning in render.LEGEND
+               for i in [next(j for j, m in enumerate(at.markdown) if "| Badge |" in m.value)])
+    assert len(calls) == 1
+
+
+def test_faded_bar_caption_only_when_the_window_has_an_open_day(loaders, monkeypatch):
+    assert "faded bar" in _text(_run())
+    closed_only = pd.DataFrame([_province("2026-12-22", "Alpha", pm=10.0)], columns=data.PROVINCE_COLUMNS)
+    monkeypatch.setattr(data, "load_province_day", lambda: closed_only)
+    st.cache_data.clear()
+    assert "faded bar" not in _text(_run())

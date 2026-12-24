@@ -14,6 +14,9 @@ import streamlit as st  # noqa: E402
 
 from app import data, render  # noqa: E402
 
+# one decimal: the data does not carry more precision than that
+PM25_COLUMN = {"PM2.5 daily mean": st.column_config.NumberColumn(format="%.1f")}
+
 # Loaders are called through the module so tests can monkeypatch them.
 # Each cached wrapper is cleared by the test fixture, since the cache lives for the whole process.
 
@@ -42,16 +45,6 @@ def source_coverage_day() -> pd.DataFrame:
 def pipeline_status() -> pd.DataFrame:
     return data.load_pipeline_status()
 
-
-LEGEND = [
-    ("complete", "22+ of 24 hours with valid readings"),
-    ("partial", "12-21 of 24 hours with valid readings"),
-    ("missing", "too few valid hours or no station: no number is shown"),
-    ("archive", "yearly archive, no hour count"),
-    ("provisional", "today, not closed"),
-]
-UNIT_NOTE = ("PM2.5 daily mean: the mean of station-day means over the Bangkok day, in µg/m³ "
-             "(the unit as published by the source; not independently confirmed).")
 
 
 def attempt(loader):
@@ -95,22 +88,24 @@ def province_tab(df: pd.DataFrame) -> None:
             "PM2.5 daily mean": day["pm25_mean"].values,
             "Status": [render.badge(s, c) for s, c in zip(day["status"], day["day_closed"])],
             "Hours and stations": [render.trust_text(r) for _, r in day.iterrows()],
-        }), hide_index=True)
-        st.caption(UNIT_NOTE)
+        }), hide_index=True, column_config=PM25_COLUMN)
+        st.caption(render.UNIT_NOTE)
         st.caption("A missing province shows no number: its day had too few valid hours or no station.")
 
     province = st.selectbox("Province", sorted(df["province"].unique()))
     series = render.province_series(df, province, 30)
     st.subheader(f"{province}: last 30 days")
     st.vega_lite_chart(spec=render.province_chart_spec(series))
-    st.caption("Bars are the daily mean; a gap is a day with no number (missing), never zero. "
-               "The faded bar is today, not closed (provisional).")
+    caption = "Bars are the daily mean; a gap is a day with no number (missing), never zero."
+    if not series["day_closed"].astype(bool).all():
+        caption += " The faded bar is today, not closed (provisional)."
+    st.caption(caption)
     st.dataframe(pd.DataFrame({
         "Bangkok day": series["date_bkk"].dt.date,
         "PM2.5 daily mean": series["pm25_mean"].values,
         "Status": [render.badge(s, bool(c)) for s, c in zip(series["status"], series["day_closed"])],
         "Hours and stations": [render.trust_text(r) for _, r in series.iterrows()],
-    }), hide_index=True)
+    }), hide_index=True, column_config=PM25_COLUMN)
 
 
 def chart(frame: pd.DataFrame, note: str) -> None:
@@ -202,7 +197,7 @@ st.caption(f"As of {as_of}")
 st.caption(render.ATTRIBUTION)
 
 with st.expander("How far to trust a number"):
-    st.markdown("| Badge | Meaning |\n|---|---|\n" + "\n".join(f"| {k} | {v} |" for k, v in LEGEND))
+    st.markdown("| Badge | Meaning |\n|---|---|\n" + "\n".join(f"| {k} | {v} |" for k, v in render.LEGEND))
 
 tab_province, tab_reliability = st.tabs(["Province PM2.5", "Pipeline reliability"])
 with tab_province:

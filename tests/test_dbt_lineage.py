@@ -21,3 +21,10 @@ def test_lineage_has_models_and_sources_only_with_edges():
     assert 'source_pm25_raw_air4thai_station_hour["raw.air4thai_station_hour"]' in text
     assert "source_pm25_raw_air4thai_station_hour --> model_pm25_clean_station_hour" in text
     assert "test" not in text
+
+
+def test_main_exits_1_when_the_manifest_is_missing(tmp_path, capsys):
+    from scripts.dbt_lineage import main
+    assert main(["--manifest", str(tmp_path / "none.json"), "--out", str(tmp_path / "out.md")]) == 1
+    assert "run scripts/run_dbt.py -- parse first" in capsys.readouterr().err
+    assert not (tmp_path / "out.md").exists()

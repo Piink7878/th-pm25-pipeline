@@ -144,7 +144,7 @@ Fresh clone, then the unit tests (no database needed):
 git clone https://github.com/Piink7878/th-pm25-pipeline.git
 cd th-pm25-pipeline
 python -m venv .venv
-.venv/Scripts/activate        # Windows (cmd/PowerShell); in sh use: source .venv/Scripts/activate (Windows) or .venv/bin/activate
+.venv/Scripts/activate        # cmd (PowerShell: .venv\Scripts\Activate.ps1; Git Bash: source .venv/Scripts/activate; macOS/Linux: source .venv/bin/activate)
 pip install -r requirements.txt
 pytest
 ```
@@ -156,6 +156,7 @@ Database tests and the local stack:
 ```sh
 PM25_DB_PORT=5433 docker compose up -d        # 5433 keeps clear of a local Postgres on 5432
 export DATABASE_URL=postgresql://pm25:pm25@localhost:5433/pm25
+export APP_DB_URL=$DATABASE_URL                # the app reads this one; use the local owner DSN
 pytest -m integration                         # wipes raw, ref and ops: use a disposable database
 python scripts/run_dbt.py --target local -- seed
 python scripts/run_dbt.py --target local -- build
@@ -166,7 +167,7 @@ Python does not read `.env`; export the variables in the shell.
 
 ## Simulated consumer
 
-The app is checked the way a reader would use it. `tests/test_app_smoke.py` opens the page with Streamlit's `AppTest` on fake loaders (no database) and checks both tabs, that a missing day shows as a gap, that today is marked provisional, that a data error shows only its type, and that the attribution is present. `tests/test_app_role.py` runs on a built database and checks that the reader role can select the five `app` views and nothing else.
+The app is checked the way a reader would use it. `tests/test_app_smoke.py` opens the page with Streamlit's `AppTest` on fake loaders (no database) and checks both tabs, that a missing day shows as a gap, that today is marked provisional, that a data error shows only its type, and that the attribution is present. `tests/test_app_role.py` runs on a built database and checks that the reader role can select the five `app` views and no table in the project's own schemas (the Supabase `net` exposure is listed under Limitations).
 
 ## Limitations
 
@@ -176,6 +177,8 @@ The app is checked the way a reader would use it. `tests/test_app_smoke.py` open
 - **Terms of use:** no licence or rate-limit statement was found for the Air4Thai live feed or the history service. The app therefore shows aggregates only, with attribution. The archive datasets are published on data.go.th, whose DGA Open Government License is expected to apply (the licence label was not re-confirmed on the dataset page). Details: [docs/findings/terms.md](docs/findings/terms.md).
 - **Community Cloud sleeps idle apps.** The first visit after a quiet period may take a moment; there is no keep-alive job (Part 5 plan, decision on hosting).
 - **Not a measure of sensor accuracy.** The pipeline measures collection, coverage and agreement between two feeds, not whether a sensor is right.
-- **Hourly batch, not real-time.** Live polls run at :07 and :37, history syncs at 02:17 and 14:17 UTC, and the build at 03:30 UTC. GitHub `schedule` backstops run at 05:17 and 17:17 (history) and 09:30 (build).
+- **Hourly batch, not real-time.** Live polls run at :07 and :37, history syncs at 02:17 and 14:17 UTC, and the build at 03:30 UTC. GitHub `schedule` backstops run at :07 and :37 (live, the measured 2 of 23), 05:17 and 17:17 (history) and 09:30 (build).
 - **Retention limits.** Raw is kept 60 days; revisions later than the 96 h reprocess window are not reflected in clean. The clean layer grows, and the 250 MB gate is reached after about 13 months at this retention ([storage.md](docs/findings/storage.md)). The 12-month figure is a local projection that leaves out both revision tables, late-arrival raw rows and dead tuples, and it holds only while `recon_live_vs_history` stays a view (as a table it would be about 261 MB, over the gate); headroom is about 9 MB.
-- **No in-band alarm for a dead build.** Freshness is checked inside the build; a build that never starts is caught only by the GitHub backstop or a manual check.
+- **Reader role is limited to five views, except for a Supabase default.** On Supabase, schema `net` (pg_net) grants PUBLIC read access to its request queue and `EXECUTE` on `net.http_*`, and the project owner cannot revoke it. Anyone holding the reader connection string could read a queued dispatch token or make the database send HTTP requests. The string lives only in the app's secrets; the token is fine-grained and expires 2027-03-23 ([decisions.md, reader role](docs/decisions.md)).
+- **Provinces with one station** publish that single station's value; the `Hours and stations` column shows the station count ([terms.md](docs/findings/terms.md)).
+- **No alert for a dead build.** Freshness is checked inside the build; a build that never starts shows only as a stale dbt-build tile on the reliability tab (36 h late, error at 72 h), plus the GitHub backstop and manual checks.

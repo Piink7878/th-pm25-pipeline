@@ -28,6 +28,16 @@ STATUS_LABELS = {
 # verbatim from docs/findings/terms.md (attribution wording used by the app)
 ATTRIBUTION = 'Data: Pollution Control Department (กรมควบคุมมลพิษ), Air4Thai; yearly station archive: Pollution Control Department via data.go.th (the right to use the data is subject to the terms and conditions for DGA Open Government License). Province daily values are computed by this project from station readings; they are not official AQI and carry no warranty.'
 
+LEGEND = [
+    ("complete", "22+ of 24 hours with valid readings"),
+    ("partial", "12-21 of 24 hours with valid readings"),
+    ("missing", "too few valid hours or no station: no number is shown"),
+    ("archive", "yearly archive, no hour count"),
+    ("provisional", "today, not closed"),
+]
+UNIT_NOTE = ("PM2.5 daily mean: the mean of station-day means over the Bangkok day, in µg/m³ "
+             "(the unit as published by the source; not independently confirmed).")
+
 MISSING_TEXT = "no readings for this day (missing)"
 
 
@@ -40,6 +50,10 @@ def _stations(n: int) -> str:
     return f"{n} station" + ("" if n == 1 else "s")
 
 
+# the mart tags every non-archive day 'live'; its hourly values come from the history service
+SOURCE_LABELS = {"live": "hourly history service"}
+
+
 def trust_text(row: pd.Series) -> str:
     # absent days (from province_series) have NaN stations and no source: missing, never archive
     if pd.isna(row["stations_used"]):
@@ -50,7 +64,7 @@ def trust_text(row: pd.Series) -> str:
     if pd.isna(row["hours_behind"]):
         return MISSING_TEXT
     # the mart column hours_behind counts valid hours, not hours behind
-    return f"{int(row['hours_behind'])} of 24 hours with valid readings, {stations}, {row['source']} source"
+    return f"{int(row['hours_behind'])} of 24 hours with valid readings, {stations}, {SOURCE_LABELS.get(row['source'], row['source'])}"
 
 
 def latest_closed_day(df: pd.DataFrame) -> date | None:
