@@ -139,3 +139,11 @@ def test_status_ttl_is_at_most_60s():
 
 def test_attribution_is_a_nonempty_string():
     assert isinstance(render.ATTRIBUTION, str) and render.ATTRIBUTION
+
+
+def test_age_minutes_and_time_format():
+    as_of = pd.Timestamp("2026-12-24 02:00", tz="UTC")
+    assert render.age_minutes(as_of, pd.Timestamp("2026-12-24 01:30", tz="UTC")) == 30
+    assert render.age_minutes(as_of, None) is None
+    assert render.fmt_time(as_of) == "2026-12-24 09:00 ICT"
+    assert render.fmt_time(None) == "unknown"

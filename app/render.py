@@ -3,10 +3,11 @@
 No Streamlit and no database here, so every rule is unit-tested.
 """
 
-from datetime import date
+from datetime import date, timedelta, timezone
 
 import pandas as pd
 
+BANGKOK = timezone(timedelta(hours=7), "ICT")  # fixed offset: Thailand has no DST
 STATUS_TTL = 60  # seconds: pipeline status is never cached longer, so a stale tile stays visible
 DATA_TTL = 300
 
@@ -24,8 +25,8 @@ STATUS_LABELS = {
     "archive": "archive (yearly archive, no hour count)",
 }
 
-# placeholder: Task 4 sets the verbatim wording from docs/findings/terms.md
-ATTRIBUTION = "ATTRIBUTION_PLACEHOLDER"
+# verbatim from docs/findings/terms.md (attribution wording used by the app)
+ATTRIBUTION = 'Data: Pollution Control Department (กรมควบคุมมลพิษ), Air4Thai; yearly station archive: Pollution Control Department via data.go.th (the right to use the data is subject to the terms and conditions for DGA Open Government License). Province daily values are computed by this project from station readings; they are not official AQI and carry no warranty.'
 
 MISSING_TEXT = "no readings for this day (missing)"
 
@@ -117,3 +118,18 @@ def freshness_state(age_minutes: float | None, warn: float, error: float) -> str
     if age_minutes <= error:
         return "late"
     return "stale"
+
+
+def age_minutes(as_of, ts) -> float | None:
+    if pd.isna(ts) or pd.isna(as_of):
+        return None
+    return (pd.Timestamp(as_of) - pd.Timestamp(ts)).total_seconds() / 60
+
+
+def fmt_time(ts) -> str:
+    if ts is None or pd.isna(ts):
+        return "unknown"
+    t = pd.Timestamp(ts)
+    if t.tzinfo is None:  # stored UTC; a naive value is UTC
+        t = t.tz_localize("UTC")
+    return t.tz_convert(BANGKOK).strftime("%Y-%m-%d %H:%M %Z")

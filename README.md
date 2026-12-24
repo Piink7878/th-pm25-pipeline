@@ -28,6 +28,9 @@ pytest                        # unit tests only, no database needed
 docker compose up -d
 pytest -m integration         # Postgres tests (needs the stack up)
 pytest -o addopts=""          # everything, as CI runs it
+
+# public app (reads the local app views; the first load may take a moment)
+streamlit run app/streamlit_app.py   # APP_DB_URL set to the reader role's DSN
 ```
 
 If port 5432 is already taken on your machine, set `PM25_DB_PORT` to a free port
