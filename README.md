@@ -60,7 +60,14 @@ Operations dates (certificate, token, intermediates, retention review) are in [d
 
 ## Lineage
 
-Models and sources, generated from the dbt manifest by `scripts/dbt_lineage.py` (source: [docs/img/lineage.md](docs/img/lineage.md)):
+Models and sources, generated from the dbt manifest by `scripts/dbt_lineage.py` (output: [docs/img/lineage.md](docs/img/lineage.md)). Regenerate with a parse only, no database build:
+
+```sh
+python scripts/run_dbt.py --target local -- parse
+python scripts/dbt_lineage.py
+```
+
+The diagram:
 
 ```mermaid
 graph LR

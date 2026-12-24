@@ -40,3 +40,10 @@
 Owner connection, counts and booleans only. Role: `pm25_reader`, login false, connection limit 5, `statement_timeout=10s`. `has_table_privilege(..., 'select')`: true for `app_province_day`, `app_collection_day`, `app_rejections_day`, `app_source_coverage_day`, `app_pipeline_status`; false for `ops.poll_log`, `raw.air4thai_history_hour`, `clean.clean_station_hour`, `mart.mart_province_day`, `ref.station`, `vault.decrypted_secrets`. Schema `app`: usage true, create false; `public`: create false. View row counts: 32,163 / 5 / 0 / 5 / 1.
 
 Sweep over every other schema (including PUBLIC grants): selectable relations exist in `cron` (2), `extensions` (2) and `net` (2). `cron` and `extensions`: the role has no schema `USAGE`, so they are unreachable. `net`: PUBLIC has `USAGE` on the schema and `select` on `net.http_request_queue` and `net._http_response`, granted by `supabase_admin`, not revocable by `postgres`. Accepted by the user as option A; see `docs/decisions.md` (Reader role and the pg_net exposure).
+
+## Fresh clone (Part 5, Task 7, G7)
+
+- Clone of the local repo at commit 6b2cf83 (`docs: README, decisions and operations calendar`), into a scratch directory, deleted after the run. The clone has its own venv: `pip install -r requirements.txt`, then `pip check`: no broken requirements.
+- `pytest -m "not integration" -q`: 262 passed, 1 skipped, 65 deselected (integration and `needs_dbt` tests). The skip is `tests/test_province_seed.py`: it reads `samples/air4thai_live.json`, which is gitignored and so absent from a clone. The same suite in the working tree: 263 passed, 65 deselected, no skip.
+- The lineage script needs `dbt/target/manifest.json` from `run_dbt.py -- parse`; `dbt/target` is not committed, so the clone does not have it. The command pair is in the README. Not re-run in the clone: it needs a database environment, and this check does not use a database.
+- Integration tests were not run for this check (no database access in Task 7).
