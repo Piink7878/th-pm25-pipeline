@@ -41,7 +41,7 @@ Part 4, Task 1. Probe of the Air4Thai history service. Counts and shapes only: n
 
 ## Decisions
 
-MAX_DAYS_PER_REQUEST = 60
+measured 60; operational 7 (MAX_DAYS_PER_REQUEST)
 
 Measured, not operational: 60 days returned complete for ONE station in ONE request; it says nothing about load or terms. Controller ruling for Task 3: the operational constant is `MAX_DAYS_PER_REQUEST = 7` (the plan default), so the auto sync window is 144 h and about 182 requests per run. The corrected row counts above were derived by subtraction; the fixed probe was not re-run against the service. The `result`/`error` values were not observed (open item).
 

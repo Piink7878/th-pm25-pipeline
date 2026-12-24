@@ -35,6 +35,6 @@ def test_reliability_queries_run_on_empty_tables(migrated_db):
             continue
         migrated_db.execute(body).fetchall()
         ran.append(name)
-    assert set(skipped) == {"source_coverage", "cron_runs_by_day", "http_status_recent"}
+    assert set(skipped) == {"source_coverage", "cron_runs_by_day", "http_status_recent", "recon_agreement_by_hour"}
     assert {"slot_hit_rate_by_day", "failed_and_stale_polls", "history_revisions_by_day",
             "dbt_runs_by_day"} <= set(ran)

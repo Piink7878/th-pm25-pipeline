@@ -435,3 +435,34 @@ unit_tests:
     expect:
       rows:
         - {date_bkk: '2026-12-22', live_station_hours: 1, history_station_hours: 0, both_station_hours: 0, history_only_station_hours: 0, live_only_station_hours: 1}
+
+  - name: unit_candidate_matches_mixed_case_dim_station_id
+    description: dim_station holds the mixed-case id 'AB1'; the history-derived mart_station_day and clean rows use 'ab1'. The join is lower-cased on both sides, so the station counts and the province row match.
+    model: mart_province_day_candidate
+    overrides:
+      macros:
+        bkk_today: "'2026-12-22'::date"
+    given:
+      - input: ref('collection_start')
+        rows:
+          - {first_day: '2026-12-22'}
+      - input: ref('mart_station_day')
+        rows:
+          - {station_id: 'ab1', date_bkk: '2026-12-22', valid_hours: 12, pm25_mean: '10.0000000000000000'}
+      - input: ref('clean_station_hour')
+        format: sql
+        rows: |
+          select 'ab1' as station_id,
+                 timestamptz '2026-12-21 17:00:00+00' + g.h * interval '1 hour' as hour_utc,
+                 ((timestamptz '2026-12-21 17:00:00+00' + g.h * interval '1 hour') at time zone 'Asia/Bangkok')::date as date_bkk,
+                 10.0::numeric as pm25,
+                 true as is_valid
+          from generate_series(0, 11) as g(h)
+      - input: ref('clean_station_day_archive')
+        rows: []
+      - input: ref('dim_station')
+        rows:
+          - {station_id: 'AB1', province: 'Prov C', station_type: 'FIXED', is_mobile: false}
+    expect:
+      rows:
+        - {province: 'Prov C', date_bkk: '2026-12-22', source: 'live', pm25_mean: '10.0000000000000000', stations_used: 1, hours_behind: 12, status: 'partial'}

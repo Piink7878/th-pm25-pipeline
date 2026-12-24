@@ -136,15 +136,15 @@ Part 3 no longer proceeds on the hourly-reading assumption. The question is sett
 - `day_closed` and the end of the spine (today's BKK date) are true only as of `built_at`. A later build changes them.
 
 ## What Part 4 inherits
-- **Scheduled ingest:** `ingest-live` has a cron (`7,37 * * * *`, workflow active on master) and has produced 0 scheduled events. All four ingest runs are `workflow_dispatch`: 51154244678, 51170010395, 51179824132, 51193818185. Open.
-- **Scheduled build:** `dbt-build` is manual by design (`workflow_dispatch` only). Part 4 decides whether it runs on a schedule. Without a working ingest cron, a manual build publishes an empty day as `missing` (see the dbt findings).
-- **Freshness outcome:** the source freshness step runs after the recorder, so its result is not stored in `ops.dbt_run`. Part 4 stores it.
+- **Scheduled ingest:** `ingest-live` has a cron (`7,37 * * * *`, workflow active on master) and has produced 0 scheduled events. All four ingest runs are `workflow_dispatch`: 51154244678, 51170010395, 51179824132, 51193818185. Resolved in Part 4: pg_cron dispatch is live (see "Part 4 cutover").
+- **Scheduled build:** `dbt-build` is manual by design (`workflow_dispatch` only). Part 4 decides whether it runs on a schedule. Resolved in Part 4: pg_cron dispatch at 03:30 UTC plus a GitHub `schedule` backstop (decision 5). Without a working ingest cron, a manual build publishes an empty day as `missing` (see the dbt findings).
+- **Freshness outcome:** the source freshness step runs after the recorder, so its result is not stored in `ops.dbt_run`. Resolved in Part 4: decision 8 (stored in `ops.dbt_run.freshness`).
 - **Closed days and spine end:** `day_closed` and the end of the spine are true only as of `built_at`. Part 4 must read them with `built_at`.
-- **Incremental and reprocess window:** the build is a full refresh; no window exists yet. Raw is kept 60 days (G2, `docs/decisions.md` Part 2). Part 4 sets the rebuild window.
-- **Revision metrics:** `raw.air4thai_revision` has 26 rows on Supabase (2026-12-23), and 26 clean rows have `n_versions > 1`, so real revisions exist. Part 4 tracks the rate.
+- **Incremental and reprocess window:** the build is a full refresh; no window exists yet. Raw is kept 60 days (G2, `docs/decisions.md` Part 2). Resolved in Part 4: `clean_station_hour` is incremental with `reprocess_hours` = 96 (decision 6).
+- **Revision metrics:** `raw.air4thai_revision` has 26 rows on Supabase (2026-12-23), and 26 clean rows have `n_versions > 1`, so real revisions exist. Resolved in Part 4: revision rates per day in `sql/queries/reliability.sql` (`history_revisions_by_day`, `live_revisions_by_day`).
 - **`ops.dbt_run` metrics:** one row per build with status, counts and failed-test IDs. A seeded-fault row is local evidence only.
 - **Stale poll rows:** a `running` poll row older than 10 minutes counts as failed.
-- **TLS:** `verify-full` for Supabase is planned for Part 4 (`sslmode=require` is used now, see `docs/findings/dbt.md`).
+- **TLS:** `verify-full` for Supabase was planned for Part 4. Resolved in Part 4: the verify-full option is built and checked locally (see "TLS verification option"); CI stays on `require`.
 - **Stuck and station-day validation:** resolved by the hourly history source (Part 4). The live value is only a cross-check (`recon_live_vs_history`).
 
 # Part 4 results and decisions
@@ -157,10 +157,16 @@ Evidence and queries: `docs/findings/history.md`, `docs/findings/dbt.md`; schedu
 3. Hours with live data but no history are not materialised in `clean_station_hour` (no value, never valid). They are counted per day as `live_only_station_hours` in `mart_source_coverage_day`, with the warn test `warn_live_only_share`. It looks only at the last 3 closed BKK days: today's partial day is excluded because early in the BKK day every live hour is still live-only (it would warn daily). No per-station-hour flag.
 4. The mart spine starts at the first day in `clean_station_hour` (`collection_start`), so a history backfill fills the 2026 hole. Back-filled days older than the history's reliable depth show `missing` or `partial`, which is true.
 5. Cadence: history sync at 02:17 and 14:17 UTC (about 170 requests each, cap 250); daily build 03:30 UTC; live ingest unchanged (`7,37`). Recovery bound: history re-creates an hour only inside the sync window (`max(48, hours since the last ok sync + 24)`, capped at 144 h, one request per station); beyond 6 days without a successful sync, hours need a manual `--since`. `dbt-build` has a GitHub `schedule` backstop (`30 9 * * *`). After the token expires (2027-03-23) every pg_cron dispatch gets a 401 while the jobs still show succeeded (see the net._http_response check in docs/findings/scheduling.md); the GitHub backstops are then the only trigger, and the measured GitHub cron is poor. Freshness is checked only inside the build; a dead build has no in-band detector (open item).
-6. `clean_station_hour` becomes incremental and is never full-refreshed (`reprocess_hours` = 96; backfills widen the window with a var). Why: 60-day raw retention plus a full-refresh clean would silently delete old days from the mart. Retention deletes history raw only when it is already in clean; live raw is deleted by age only. Storage figures are estimates until measured in Task 7 (gate d: 250 MB).
+6. `clean_station_hour` becomes incremental and is never full-refreshed (`reprocess_hours` = 96; backfills widen the window with a var). Why: 60-day raw retention plus a full-refresh clean would silently delete old days from the mart. Retention deletes history raw only when it is already in clean; live raw is deleted by age only. Storage (measured in Task 7, `docs/findings/storage.md`, gate d 250 MB): with 60-day raw retention, 12 months = 240.9 MB (48.2% of the 500 MB cap, PASS); clean grows 9.7 MB per month, so the limit is reached after about 12.9 months. The recon table is a view and costs no storage (had it stayed a table, 12 months would be about 261 MB). 60-day retention kept by user decision, 2026-12-24.
 7. `recon` is a warn, not a gate: agreement within 0.5, evidence baseline 174 of 175, warn below 0.90 with at least 100 comparable rows. It checks a source relationship, not mart validity; a gate would block the mart whenever PCD changes its smoothing.
 8. Freshness thresholds: live poll warn 75 min, error 6 h (`ops.poll_log`, successful rows); history sync warn 18 h, error 36 h; raw live hour keeps 3 h / 12 h. Freshness runs before the build and its outcome is stored in `ops.dbt_run.freshness`; an `error` fails the job after the recording.
 9. If history terms are refused: stop syncing. The fallback is option A2 of the investigation (station-day = live value labelled 23:00 BKK), a separate small plan. The live collector stays as insurance and as the reconciliation reference.
+
+## Part 4 cutover (2026-12-23 to 2026-12-24)
+- Ingest dispatch: `ingest-live-dispatch` live from 2026-12-23 13:37:00 UTC; first Actions run 51345663393 (workflow_dispatch, success). Window 13:37 UTC to 08:07 UTC: 38 of 38 pg_cron slots succeeded (`cron.job_run_details`), 38 GitHub `workflow_dispatch` runs succeeded.
+- History dispatch: `ingest-history-dispatch` first fired 2026-12-24 02:17:00 UTC, HTTP 204, Actions run 51489998296.
+- Build dispatch: `dbt-build-dispatch` first fired 2026-12-24 03:30:00 UTC, HTTP 204, Actions run 51500885552 (success, 71 tests passed).
+- Evidence and the check queries: `docs/findings/scheduling.md`, "Measurements" and "Cutover log".
 
 ## TLS verification option (Part 4, Task 8)
 - `src/db.py::connect_kwargs`: for a remote host, `PM25_SSLROOTCERT` (path to the CA file) makes the default `sslmode=verify-full` with that root. Without it the default stays `require` (encrypts, does not verify the server).
@@ -180,3 +186,4 @@ Each item has its date or condition and what it blocks.
 - **No in-band detector for a dead dbt-build.** Freshness is checked only inside the build, so a build that never starts raises nothing. Only the GitHub backstop and manual checks cover it.
 - **Bangkok-daytime runner probe still wanted.** Blocks closing gate (a) reachability for daytime runs (Part 1 open item 2).
 - **Clean table growth.** Raw retention stays at 60 days (user decision, 2026-12-24). Clean growth reaches the 250 MB gate after about 13 months. Levers: bound clean by retention, narrower clean columns, archive scope. Revisit before month 10.
+- **Archive daily mean versus the 00..23 label window: unverified.** Blocks nothing in the current marts. It would matter for any hour-level comparison of archive values with hourly history (the archive is a daily mean; its label window is not checked).

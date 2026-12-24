@@ -14,7 +14,7 @@ Recovery: a history sync re-creates missed hours inside its window, up to about 
 
 ## Run dbt locally
 
-With `DATABASE_URL` set to a local database: `python scripts/run_dbt.py --target local -- seed` then `python scripts/run_dbt.py --target local -- build`. On GitHub, the `dbt-build` workflow runs the same steps against Supabase; it is no longer manual only: it has a GitHub `schedule` backstop (`30 9 * * *`) and `workflow_dispatch`. Its pg_cron job (`dbt-build-dispatch`, `30 3 * * *`) is pending until the user creates it; it is not live yet.
+With `DATABASE_URL` set to a local database: `python scripts/run_dbt.py --target local -- seed` then `python scripts/run_dbt.py --target local -- build`. On GitHub, the `dbt-build` workflow runs the same steps against Supabase; it is no longer manual only: it has a GitHub `schedule` backstop (`30 9 * * *`) and `workflow_dispatch`. Its pg_cron job (`dbt-build-dispatch`, `30 3 * * *`) is live: first fired 2026-12-24 03:30:00 UTC (HTTP 204, Actions run 51500885552, success).
 
 ## Run locally
 

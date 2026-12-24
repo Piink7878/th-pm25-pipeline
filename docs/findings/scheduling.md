@@ -10,10 +10,10 @@ Counts and run IDs only. All times UTC unless marked BKK. Queries are in `sql/qu
 
 ## pg_cron dispatch (Supabase)
 
-- Live cutover (ingest): `ingest-live-dispatch` (`7,37 * * * *`) is live. Its first pg_cron slot was 13:37:00 UTC on 2026-12-23 with a 1 s delay. From that slot on, live polls on `:07/:37` are pg_cron-dispatched. Its command is not copied here.
-- Actions run ID of that first pg_cron dispatch: PENDING (controller records it).
-- Cutover PENDING: `ingest-history-dispatch` (`17 2,14 * * *`), to be created by the user with the template below. Its cutover time is recorded in `docs/decisions.md` when it fires.
-- Cutover PENDING: `dbt-build-dispatch` (`30 3 * * *`), to be created by the user with the template below. Its cutover time is recorded in `docs/decisions.md` when it fires.
+- Live ingest cutover: `ingest-live-dispatch` (`7,37 * * * *`) is live since 2026-12-23 13:37:00 UTC (1 s delay). Its first Actions run is 51345663393 (workflow_dispatch, success). From that slot on, live polls on `:07/:37` are pg_cron-dispatched. Its command is not copied here.
+- History cutover: `ingest-history-dispatch` (`17 2,14 * * *`), created on the evening of 2026-12-23. First fired 2026-12-24 02:17:00 UTC (0.15 s after the minute), HTTP 204, Actions run 51489998296.
+- Build cutover: `dbt-build-dispatch` (`30 3 * * *`), created on the evening of 2026-12-23. First fired 2026-12-24 03:30:00 UTC (0.14 s after the minute), HTTP 204, Actions run 51500885552 (success).
+- Measured hit rate and the log check: see "Measurements" below.
 
 ### Scheduling order (why the times are what they are)
 
@@ -21,7 +21,7 @@ Counts and run IDs only. All times UTC unless marked BKK. Queries are in `sql/qu
 
 GitHub `schedule` is the backstop only: `dbt-build` at `30 9 * * *` (in `.github/workflows/dbt-build.yml`), `ingest-history` and `ingest-live` as before. A second build is idempotent.
 
-### Jobs to create (the user runs these in the Supabase SQL editor)
+### Job definitions (created by the user in the Supabase SQL editor; reference copy)
 
 The assistant never sees the token. It lives only in Supabase Vault under the name `github_dispatch_token` (fine-grained, Actions read/write on this repository, expires 2027-03-23). The job body looks the secret up by name at run time, so the command text holds no secret.
 
@@ -114,7 +114,13 @@ The in-data symptom is a shift in `polls_by_trigger_by_day` from `workflow_dispa
 
 ## Measurements
 
-PENDING (Task 6 Step 5, controller): first pg_cron dispatch run ID, lateness of the next scheduled slots, `cron_runs_by_day` counts, and the Actions log check for hosts and URLs (0 hits expected).
+Window: 2026-12-23 13:37 UTC (first pg_cron `ingest-live` slot) to 2026-12-24 08:07 UTC. Counts only.
+
+- pg_cron hit rate, `ingest-live-dispatch`: 38 of 38 slots (`:07` and `:37`) show `succeeded` in `cron.job_run_details`.
+- GitHub side (`gh run list --workflow ingest-live.yml`): 38 runs with event `workflow_dispatch` and conclusion `success` in the same window, the first being 51345663393. The same window also has 4 runs with event `schedule` (GitHub backstop, all `success`). They add polls on top of the pg_cron ones, so 38 is the pg_cron hit count, not the total number of polls.
+- `ops.poll_log.trigger` is NULL for polls logged before migration 003 reached Supabase (about 16:52 UTC on 2026-12-23). A count from `poll_log` alone therefore undercounts the early slots. That is a logging gap, not a missed slot. Use the pg_cron and GitHub counts above.
+- Actions log check of run 51500885552: grepped for the pooler host, `postgres://` and a GitHub token pattern: 0 hits.
+- Hour-of-day agreement: the share of agreeing hours dips to 88-90% for live hours around 17-22 UTC (figure from the 2026-12-23 22:22 UTC build). Reproduce with the `recon_agreement_by_hour` block in `sql/queries/reliability.sql` (needs dbt).
 
 ## Cutover log
 

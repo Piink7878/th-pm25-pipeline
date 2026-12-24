@@ -100,3 +100,13 @@ select status_code, count(*) as responses
 from net._http_response
 group by 1
 order by 1;
+
+-- name: recon_agreement_by_hour
+-- needs dbt: reads clean.recon_live_vs_history (a view). Share of comparable live hours within the
+-- tolerance, by UTC hour of the live value. Reproduces the hour-of-day dip reported in docs/findings/scheduling.md.
+select extract(hour from hour_utc at time zone 'UTC')::int as hour_utc_hour,
+       count(*) as pairs,
+       round(avg(agrees::int)::numeric, 3) as agree_share
+from clean.recon_live_vs_history
+group by 1
+order by 1;

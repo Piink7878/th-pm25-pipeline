@@ -690,7 +690,7 @@ unit_tests:
       rows: []
 
   - name: unit_recon_ignores_invalid_history_hours
-    description: Index 10 is invalid (500, is_valid false) and must not enter the mean. Valid mean is (300-10)/23 = 12.6 over 23 hours; including it would give 33.3.
+    description: Index 10 is invalid (500, is_valid false) and must not enter the mean. Valid mean is (300-10)/23 = 12.6 over 23 hours; including it would give 32.9.
     model: recon_live_vs_history
     given:
       - input: ref('stg_air4thai_station_hour')

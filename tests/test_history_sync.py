@@ -222,6 +222,20 @@ def test_hours_and_since_are_mutually_exclusive(capsys):
             main(["--target", "local", "--hours", bad])
 
 
+@pytest.mark.parametrize("bad", ["0", "-1", "251", "1000000", "many"])
+def test_max_requests_is_bounded_to_1_250(bad, capsys):
+    # a negative value would slice pairs[:-n] and a large one would pass the 250 cap
+    with pytest.raises(SystemExit):
+        main(["--target", "local", "--max-requests", bad])
+    assert "max-requests" in capsys.readouterr().err
+
+
+def test_explicit_auto_hours_with_since_is_rejected(capsys):
+    with pytest.raises(SystemExit):
+        main(["--target", "local", "--hours", "auto", "--since", "2026-12-01"])
+    assert "mutually exclusive" in capsys.readouterr().err
+
+
 @pytest.mark.integration
 def test_auto_hours_widens_after_a_gap_caps_and_ignores_partial_syncs(migrated_db):
     assert auto_hours(migrated_db, NOW) == 48

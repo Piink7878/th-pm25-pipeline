@@ -164,6 +164,8 @@ def _since_skip(conn: psycopg.Connection, windows, now: datetime):
     }
     today = _bkk_date(now)
 
+    # shortcut: a station-day that never reaches 24 rows is never "done", so a capped --since backfill
+    # can stall on it; upgrade by tracking per-window completion (one ledger row per station and window)
     def done(sid: str, start: date, end: date) -> bool:
         if end >= today:
             return False
@@ -275,16 +277,26 @@ def _hours_arg(text: str):
     return value
 
 
+def _max_requests_arg(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"max-requests must be an integer 1..{REQUEST_CAP}") from None
+    if not 1 <= value <= REQUEST_CAP:
+        raise argparse.ArgumentTypeError(f"max-requests must be an integer 1..{REQUEST_CAP}")
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m src.ingest.history")
     add_target_argument(parser)
-    parser.add_argument("--hours", type=_hours_arg, default="auto")
+    parser.add_argument("--hours", type=_hours_arg, default=None)  # None means auto
     parser.add_argument("--since", type=date.fromisoformat)
-    parser.add_argument("--max-requests", type=int, default=REQUEST_CAP)
+    parser.add_argument("--max-requests", type=_max_requests_arg, default=REQUEST_CAP)
     parser.add_argument("--delay", type=float, default=0.5)
     parser.add_argument("--min-gap-hours", type=float, default=0)
     args = parser.parse_args(argv)
-    if args.hours != "auto" and args.since is not None:
+    if args.since is not None and args.hours is not None:
         parser.error("--hours and --since are mutually exclusive")
     now = datetime.now(timezone.utc)
     if args.since is not None and args.since > _bkk_date(now):
@@ -302,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
                 windows = chunk_windows(args.since, _bkk_date(now), MAX_DAYS_PER_REQUEST)
                 mode = "since"
             else:
-                hours = auto_hours(conn, now) if args.hours == "auto" else args.hours
+                hours = auto_hours(conn, now) if args.hours is None else args.hours
                 windows = window_dates(now, hours)
                 mode = "window"
             result = run_sync(

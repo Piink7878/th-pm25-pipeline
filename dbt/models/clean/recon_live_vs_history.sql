@@ -1,3 +1,4 @@
+{{ config(materialized='view') }}
 -- Reconciliation, warn only (not a gate): each live 24 h rolling value against the mean of the
 -- station's valid history hours T-23..T (inclusive). Station ids are compared lower-cased on both
 -- sides, the same rule as stg_air4thai_history_hour; the output id is lower-cased.
