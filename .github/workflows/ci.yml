@@ -83,7 +83,7 @@ jobs:
         run: python scripts/run_dbt.py --target local -- build
 
       - name: App reader role and app views (needs the built database)
-        run: pytest -o addopts="" -m needs_dbt tests/test_app_role.py
+        run: pytest -o addopts="" -m needs_dbt
 
   secret-scan:
     runs-on: ubuntu-latest

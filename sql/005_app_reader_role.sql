@@ -8,8 +8,8 @@ begin
 end
 $$;
 
--- idempotent: each apply sets the same values again
-alter role pm25_reader nologin connection limit 5;
+-- idempotent; no LOGIN here, so re-applying never reverts a LOGIN the owner set by hand
+alter role pm25_reader connection limit 5;
 alter role pm25_reader set statement_timeout = '10s';
 
 create schema if not exists app;

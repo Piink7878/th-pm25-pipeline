@@ -14,6 +14,7 @@ from psycopg import errors
 
 from src.db import connect
 from src.migrate import apply_migrations
+from tests.conftest import _guard
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "sql" / "005_app_reader_role.sql"
@@ -26,9 +27,26 @@ APP_VIEWS = {
 }
 OUTSIDE_APP = ["raw.air4thai_history_hour", "ref.station", "ops.poll_log", "clean.clean_station_hour",
                "mart.mart_province_day", "vault.decrypted_secrets", "net.http_request_queue", "cron.job"]
-PRIVATE_SCHEMAS = ["raw", "ref", "ops", "clean", "mart", "staging", "vault", "net"]
+PLAN_COLUMNS = {
+    "app_province_day": ["province", "date_bkk", "source", "pm25_mean", "status", "hours_behind",
+                         "stations_used", "day_closed", "built_at"],
+    "app_collection_day": ["date_bkk", "ok_polls", "expected_polls", "history_syncs_ok", "history_syncs_failed",
+                           "history_revisions", "live_revisions", "stations_reporting"],
+    "app_rejections_day": ["date_bkk", "source", "reason", "rows"],
+    "app_source_coverage_day": ["date_bkk", "live_station_hours", "history_station_hours", "both_station_hours",
+                                "history_only_station_hours", "live_only_station_hours", "ok_polls",
+                                "expected_polls"],
+    "app_pipeline_status": ["as_of", "last_ok_poll_at", "last_history_sync_ok_at", "last_dbt_run_ok_at",
+                            "last_dbt_run_github_run_id"],
+}
+LOADERS = {
+    "app_province_day": "load_province_day",
+    "app_collection_day": "load_collection_day",
+    "app_rejections_day": "load_rejections_day",
+    "app_source_coverage_day": "load_source_coverage_day",
+    "app_pipeline_status": "load_pipeline_status",
+}
 STATION_COLUMNS = ["station_id", "station_name", "lat", "long", "latitude", "longitude"]
-LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 pytestmark = [pytest.mark.integration, pytest.mark.needs_dbt]
 
@@ -50,13 +68,12 @@ def built_db():
     conn = connect(url)
     conn.autocommit = True
     try:
-        name = conn.execute("select current_database()").fetchone()[0]
-        in_ci = os.environ.get("GITHUB_ACTIONS") == "true"
-        # the CI service container is the only other allowed target; the shared local pm25 database never is
-        if name != "pm25_test" and not (in_ci and name == "pm25"):
-            pytest.fail("refused: this test wipes raw/ref/ops and runs only on pm25_test")
-        if not in_ci and conn.info.host not in LOCAL_HOSTS:
-            pytest.fail("refused: host is not local")
+        # same refusal rules as the other destructive fixtures (port 5432 only in CI, pm25_test locally)
+        db_name = conn.execute("select current_database()").fetchone()[0]
+        reason = _guard(conn.info.host, conn.info.hostaddr, conn.info.port, db_name,
+                        os.environ.get("GITHUB_ACTIONS") == "true")
+        if reason:
+            pytest.fail(f"built_db refused: {reason}")
         conn.execute("drop schema if exists raw, ref, ops, staging, clean, mart cascade")
         apply_migrations(conn)
         _run_dbt("seed")
@@ -100,17 +117,18 @@ def test_reader_role_is_least_privilege(built_db):
 
 def test_reader_role_has_no_privilege_outside_app(built_db):
     conn = built_db
-    # has_table_privilege also sees grants made through PUBLIC
+    # has_table_privilege also sees grants made through PUBLIC; has_any_column_privilege sees column-level grants
     leaked = conn.execute(
         """
         select n.nspname || '.' || c.relname
         from pg_class as c
         join pg_namespace as n on n.oid = c.relnamespace
-        where n.nspname = any(%s)
+        where n.nspname not in ('app', 'pg_catalog', 'information_schema')
+          and n.nspname not like 'pg_toast%'
           and c.relkind in ('r', 'v', 'm', 'p', 'f')
-          and has_table_privilege('pm25_reader', c.oid, 'select')
-        """,
-        (PRIVATE_SCHEMAS,),
+          and (has_table_privilege('pm25_reader', c.oid, 'select')
+               or has_any_column_privilege('pm25_reader', c.oid, 'select'))
+        """
     ).fetchall()
     assert leaked == []
     app_relations = {
@@ -132,13 +150,21 @@ def test_pipeline_status_matches_dbt_freshness_filters(built_db):
             "('2026-12-20 11:59+00', '2026-12-20 12:00+00', 'failed')"
         )
         conn.execute(
+            "insert into ops.poll_log (started_at, finished_at, status) values "
+            "('2026-12-20 12:20+00', '2026-12-20 12:30+00', 'running')"
+        )
+        conn.execute(
             "insert into ops.history_sync_log (started_at, finished_at, status) values "
-            "('2026-12-20 08:55+00', '2026-12-20 09:00+00', 'partial')"
+            "('2026-12-20 08:55+00', '2026-12-20 09:00+00', 'partial'),"
+            "('2026-12-20 09:35+00', '2026-12-20 09:40+00', 'failed'),"
+            "('2026-12-20 09:45+00', '2026-12-20 09:50+00', 'running')"
         )
         conn.execute(
             "insert into ops.dbt_run (recorded_at, github_run_id, target, status, seeded_fault) values "
             "('2026-12-20 08:00+00', 'real-run', 'local', 'ok', false),"
-            "('2026-12-20 11:00+00', 'seeded-run', 'local', 'ok', true)"
+            "('2026-12-20 11:00+00', 'seeded-run', 'local', 'ok', true),"
+            "('2026-12-20 12:00+00', 'error-run', 'local', 'error', false),"
+            "('2026-12-20 12:30+00', 'blocked-run', 'local', 'blocked', false)"
         )
         row = conn.execute(
             "select last_ok_poll_at, last_history_sync_ok_at, last_dbt_run_ok_at, last_dbt_run_github_run_id "
@@ -170,7 +196,28 @@ def test_reader_role_has_timeout_and_connection_limit(built_db):
 
 
 def test_migration_is_idempotent(built_db):
+    conn = built_db
     sql = MIGRATION.read_text(encoding="utf-8")
     # apply_migrations skips files already applied, so the text is executed directly, twice
-    built_db.execute(sql)
-    built_db.execute(sql)
+    conn.execute(sql)
+    # a LOGIN set by the owner between two applications must survive (role attribute only, no password)
+    conn.execute("alter role pm25_reader login")
+    try:
+        conn.execute(sql)
+        assert conn.execute("select rolcanlogin from pg_roles where rolname = 'pm25_reader'").fetchone()[0]
+    finally:
+        conn.execute("alter role pm25_reader nologin")
+
+
+def test_app_loaders_match_the_views(built_db, monkeypatch):
+    from app import data
+
+    # the loaders read through connect_app, which takes APP_DB_URL; pm25_test is the database the fixture built
+    monkeypatch.setenv("APP_DB_URL", os.environ["DATABASE_URL"])
+    for view, columns in PLAN_COLUMNS.items():
+        actual = [r[0] for r in built_db.execute(
+            "select column_name from information_schema.columns where table_schema = 'app' and table_name = %s "
+            "order by ordinal_position", (view,)).fetchall()]
+        assert actual == columns, view
+        frame = getattr(data, LOADERS[view])()
+        assert list(frame.columns) == columns, view

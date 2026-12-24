@@ -227,3 +227,5 @@ Local `pm25` (localhost:5433), `python -m src.migrate` (005 applied), `dbt seed`
 | `app.app_pipeline_status` | 1 (no ok poll and no ok history sync on this database; one ok dbt run) |
 
 Tests: `tests/test_app_role.py` on `pm25_test` (CI: `needs_dbt`, run after `dbt build`): 6 passed. Unit suite (non-integration) 185 passed.
+
+Review fix (Part 5, Task 2): the 60-day filters cut the aggregation of `app_collection_day` and `app_rejections_day` but not the scan of `clean_station_hour` (its `date_bkk` filter is applied to the whole table); measure the view before the clean table nears the 250 MB gate. `stations_reporting` includes MOBILE and unmapped stations, unlike `mart_source_coverage_day`, which excludes MOBILE.
