@@ -13,11 +13,14 @@ with live_parsed as (
 ),
 
 live as (
-    select station_id, hour_utc, live_num as live_rolling
-    from live_parsed
-    where live_num is not null
-        and live_num <> 999
-        and btrim(raw_text) not in (select token from {{ ref('sentinel_values') }})
+    select lp.station_id, lp.hour_utc, lp.live_num as live_rolling
+    from live_parsed as lp
+    where lp.live_num is not null
+        and lp.live_num <> 999
+        and not exists (
+            select 1 from {{ ref('sentinel_values') }} as sv
+            where sv.token = btrim(lp.raw_text)
+        )
 ),
 
 windowed as (

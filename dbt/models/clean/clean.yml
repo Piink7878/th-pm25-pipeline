@@ -606,6 +606,32 @@ unit_tests:
       rows:
         - {station_id: 'wa1', hour_utc: '2026-12-21 00:00:00+00', live_rolling: 12.5, hist_mean_24h: 12.5, n_hist_hours: 24, abs_diff: '0.0', agrees: true}
 
+  - name: unit_recon_tolerance_boundary_agrees
+    description: History mean 12.0 (all 24 hours 12) against live 12.5 is a difference of exactly the 0.5 tolerance; it agrees (<=).
+    model: recon_live_vs_history
+    given:
+      - input: ref('stg_air4thai_station_hour')
+        rows:
+          - {station_id: 'tb1', hour_utc: '2026-12-21 00:00:00+00', pm25_24h_rolling_raw: '12.5'}
+      - input: ref('clean_station_hour')
+        format: sql
+        rows: |
+          select 'tb1' as station_id,
+                 timestamptz '2026-12-20 00:00:00+00' + g.i * interval '1 hour' as hour_utc,
+                 12::numeric as pm25,
+                 true as is_valid
+          from generate_series(0, 24) as g(i)
+      - input: ref('sentinel_values')
+        format: csv
+        rows: |
+          token
+          -1
+          999
+          -
+    expect:
+      rows:
+        - {station_id: 'tb1', hist_mean_24h: 12.0, n_hist_hours: 24, abs_diff: '0.5', agrees: true}
+
   - name: unit_recon_requires_18_hours
     description: p1 has 17 valid hours in its window (no row); q1 has 18 (a row, mean 15.5 matches live 15.5).
     model: recon_live_vs_history

@@ -201,7 +201,7 @@ def run_sync(
             "insert into ops.history_sync_log (status, github_run_id, trigger, mode, "
             "window_start_utc, window_end_utc, stations_requested) "
             "values ('running', %s, %s, %s, %s, %s, %s) returning sync_id",
-            (github_run_id, trigger, mode, fetched_from, fetched_to, len(stations)),
+            (github_run_id, trigger, mode, fetched_from, fetched_to, len({sid for sid, _, _ in pairs})),
         ).fetchone()[0]
 
     made = failed = inserted = existing = conflicting = 0
@@ -210,7 +210,22 @@ def run_sync(
     status, error_type = "ok", None
     stopped_for_time = False
     consecutive = 0
+    requested: set[str] = set()
     began = clock()
+
+    def finish(status: str, error_type: str | None) -> None:
+        hit_cap = capped or stopped_for_time
+        rejected = sum(reasons.values())
+        with conn.transaction():
+            conn.execute(
+                "update ops.history_sync_log set status = %s, error_type = %s, finished_at = now(), "
+                "requests_made = %s, requests_failed = %s, rows_inserted = %s, rows_existing = %s, "
+                "rows_conflicting = %s, rows_rejected = %s, rejected_by_reason = %s, "
+                "hit_request_cap = %s, max_hour_utc = %s, stations_requested = %s where sync_id = %s",
+                (status, error_type, made, failed, inserted, existing, conflicting, rejected,
+                 Jsonb(reasons), hit_cap, max_hour, len(requested), sync_id),
+            )
+
     try:
         for sid, start, end in pairs:
             if clock() - began >= max_seconds:
@@ -219,6 +234,7 @@ def run_sync(
             if made:
                 sleep(delay)
             made += 1
+            requested.add(sid)
             try:
                 parsed = parse_history(fetch(sid, start, end), sid, now)
             except Exception as exc:
@@ -243,25 +259,20 @@ def run_sync(
     except Exception as exc:
         # a bookkeeping or database error ends the run; only its type is recorded
         status, error_type = "failed", type(exc).__name__
+    except BaseException as exc:
+        # Ctrl-C or SystemExit must not leave the row 'running'; the interrupt still propagates
+        finish("failed", type(exc).__name__)
+        raise
 
     if status != "failed" and (capped or stopped_for_time):
         status = "partial"
-    hit_cap = capped or stopped_for_time
+    finish(status, error_type)
     rejected = sum(reasons.values())
-    with conn.transaction():
-        conn.execute(
-            "update ops.history_sync_log set status = %s, error_type = %s, finished_at = now(), "
-            "requests_made = %s, requests_failed = %s, rows_inserted = %s, rows_existing = %s, "
-            "rows_conflicting = %s, rows_rejected = %s, rejected_by_reason = %s, "
-            "hit_request_cap = %s, max_hour_utc = %s where sync_id = %s",
-            (status, error_type, made, failed, inserted, existing, conflicting, rejected,
-             Jsonb(reasons), hit_cap, max_hour, sync_id),
-        )
     return SyncResult(
         sync_id=sync_id, status=status, error_type=error_type, requests_made=made,
         requests_failed=failed, rows_inserted=inserted, rows_existing=existing,
         rows_conflicting=conflicting, rows_rejected=rejected, rejected_by_reason=reasons,
-        hit_request_cap=hit_cap, max_hour_utc=max_hour,
+        hit_request_cap=capped or stopped_for_time, max_hour_utc=max_hour,
     )
 
 

@@ -58,6 +58,20 @@ unit_tests:
         - {station_id: 'sa', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '25', n_versions: 2}
         - {station_id: 'sb', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '7.5', n_versions: 1}
 
+  - name: unit_stg_history_ties_break_on_latest_sync_id
+    description: Two history payloads with the same ingested_at; the higher sync_id wins (order by ingested_at desc, sync_id desc). The higher sync_id sits in the first table so a union-order result would fail.
+    model: stg_air4thai_history_hour
+    given:
+      - input: source('raw', 'air4thai_history_hour')
+        rows:
+          - {station_id: 'sa', hour_utc: '2026-12-20 00:00:00+00', payload: '{"pm25": 30}', ingested_at: '2026-12-20 01:00:00+00', sync_id: 5}
+      - input: source('raw', 'air4thai_history_revision')
+        rows:
+          - {station_id: 'sa', hour_utc: '2026-12-20 00:00:00+00', payload: '{"pm25": 25}', ingested_at: '2026-12-20 01:00:00+00', sync_id: 4}
+    expect:
+      rows:
+        - {station_id: 'sa', hour_utc: '2026-12-20 00:00:00+00', date_bkk: '2026-12-20', pm25_raw: '30', n_versions: 2}
+
   - name: unit_stg_history_bkk_date_boundary
     description: 17:00 UTC is the next Bangkok day (UTC+7), same rule as the live staging.
     model: stg_air4thai_history_hour

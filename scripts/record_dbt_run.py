@@ -85,9 +85,17 @@ def summarize_freshness(data: dict) -> dict:
     return {"status": worst, "sources": sources}
 
 
-def load_freshness(path: Path) -> dict:
+STALE_AFTER_RESULTS_SECONDS = 3600
+
+
+def load_freshness(path: Path, results: Path | None = None) -> dict:
     # a missing file means the source freshness step did not run; it is recorded, not a failure
     if not path.exists():
+        return {"status": "none", "sources": {}}
+    # shortcut: staleness is judged by file mtime, which a fresh checkout resets; if CI stops preserving
+    # mtimes, compare the run's start time or the sources.json generated_at field instead
+    if results is not None and path.stat().st_mtime < results.stat().st_mtime - STALE_AFTER_RESULTS_SECONDS:
+        # left over from an earlier build: its statuses describe another run
         return {"status": "none", "sources": {}}
     try:
         return summarize_freshness(json.loads(path.read_text(encoding="utf-8")))
@@ -109,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
             print("not a build result")
             return 1
         summary = summarize_run_results(data)
-        freshness = load_freshness(args.freshness)
+        freshness = load_freshness(args.freshness, args.results)
         with connect_target(args.target) as conn:
             with conn.transaction():
                 conn.execute(

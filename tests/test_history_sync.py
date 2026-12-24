@@ -335,3 +335,28 @@ def test_hours_auto_alone_resolves_through_auto_hours(monkeypatch, capsys):
     monkeypatch.setattr(history, "run_sync", lambda *a, **k: Result())
     assert main(["--target", "local", "--hours", "auto"]) == 0
     assert seen["hours"] == 48
+
+
+@pytest.mark.integration
+def test_run_sync_marks_running_row_failed_on_base_exception(migrated_db):
+    def interrupted(sid, start, end):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_sync(migrated_db, interrupted, ["AB1t"], [(date(2026, 12, 20), date(2026, 12, 20))],
+                 now=NOW, sleep=_no_sleep)
+    row = migrated_db.execute(
+        "select status, error_type, finished_at is not null from ops.history_sync_log "
+        "order by sync_id desc limit 1"
+    ).fetchone()
+    assert row == ("failed", "KeyboardInterrupt", True)
+
+
+@pytest.mark.integration
+def test_stations_requested_counts_only_requested_stations_when_capped(migrated_db):
+    ids = ["AB1t", "AB2t", "AB3t", "AB4t"]
+    _add_stations(migrated_db, ids)
+    result = run_sync(migrated_db, FakeFetch(), ids, [(date(2026, 12, 20), date(2026, 12, 20))],
+                      now=NOW, max_requests=2, sleep=_no_sleep)
+    assert result.hit_request_cap is True
+    assert _sync_row(migrated_db, result.sync_id)[8] == 2

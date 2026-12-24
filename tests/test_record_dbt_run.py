@@ -221,3 +221,16 @@ def test_corrupt_freshness_keeps_the_build_row(migrated_db, tmp_path, monkeypatc
     ).fetchone()
     assert row[0] == 1
     assert row[1] == "error"
+
+
+def test_stale_sources_json_is_ignored(tmp_path):
+    import os
+    results = tmp_path / "run_results.json"
+    results.write_text("{}", encoding="utf-8")
+    fresh = tmp_path / "sources.json"
+    fresh.write_text(json.dumps(_fresh(("source.pm25.ops.poll_log", "pass"))), encoding="utf-8")
+    now = results.stat().st_mtime
+    os.utime(fresh, (now - 3601, now - 3601))  # more than 1 hour older than run_results.json
+    assert rec.load_freshness(fresh, results) == {"status": "none", "sources": {}}
+    os.utime(fresh, (now - 3599, now - 3599))  # within the hour: still used
+    assert rec.load_freshness(fresh, results)["status"] == "pass"
