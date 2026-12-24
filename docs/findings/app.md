@@ -34,3 +34,9 @@
 - `app_province_day`: 32105 province-days; status counts: archive 31809, missing 207, complete 88, partial 1; 74 province-days with `day_closed` false.
 - `app_collection_day`: 4 days; `app_rejections_day`: 0 rows (no rejected rows in the window); `app_source_coverage_day`: 4 days; `app_pipeline_status`: 1 row.
 - Page via AppTest on the real loaders: 0 exceptions, 0 errors, 2 tabs, 2 tables; freshness tiles poll `unknown`, history `unknown`, dbt build `fresh` (the local database has no ok poll or history-sync rows).
+
+
+## Supabase privilege check of `pm25_reader` (2026-12-24, after Actions run 51584483190)
+Owner connection, counts and booleans only. Role: `pm25_reader`, login false, connection limit 5, `statement_timeout=10s`. `has_table_privilege(..., 'select')`: true for `app_province_day`, `app_collection_day`, `app_rejections_day`, `app_source_coverage_day`, `app_pipeline_status`; false for `ops.poll_log`, `raw.air4thai_history_hour`, `clean.clean_station_hour`, `mart.mart_province_day`, `ref.station`, `vault.decrypted_secrets`. Schema `app`: usage true, create false; `public`: create false. View row counts: 32,163 / 5 / 0 / 5 / 1.
+
+Sweep over every other schema (including PUBLIC grants): selectable relations exist in `cron` (2), `extensions` (2) and `net` (2). `cron` and `extensions`: the role has no schema `USAGE`, so they are unreachable. `net`: PUBLIC has `USAGE` on the schema and `select` on `net.http_request_queue` and `net._http_response`, granted by `supabase_admin`, not revocable by `postgres`. Accepted by the user as option A; see `docs/decisions.md` (Reader role and the pg_net exposure).
