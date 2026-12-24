@@ -58,7 +58,7 @@ def loaders(monkeypatch):
     return fakes
 
 
-def _run(monkeypatch=None):
+def _run():
     at = AppTest.from_file(APP, default_timeout=30).run()
     assert not at.exception, [e.value for e in at.exception]
     return at
@@ -116,7 +116,9 @@ def test_app_handles_empty_views(loaders, monkeypatch):
         monkeypatch.setattr(data, name, lambda columns=columns: pd.DataFrame(columns=columns))
     at = _run()
     assert not at.error
-    assert at.info
+    info = [el.value for el in at.info]
+    assert "No province data yet." in info
+    assert "No pipeline status yet." in info
 
 
 def test_app_isolates_a_failed_section(loaders, monkeypatch):
@@ -126,14 +128,68 @@ def test_app_isolates_a_failed_section(loaders, monkeypatch):
     assert any("Province" in f.columns for f in _tables(at))
 
 
-def test_app_shows_stale_dbt_tile(loaders, monkeypatch):
-    stale = loaders["load_pipeline_status"].copy()
-    stale["last_dbt_run_ok_at"] = stale["as_of"] - pd.Timedelta(hours=40)
-    monkeypatch.setattr(data, "load_pipeline_status", lambda: stale)
-    at = _run()
+def _dbt_age(monkeypatch, loaders, hours):
+    aged = loaders["load_pipeline_status"].copy()
+    aged["last_dbt_run_ok_at"] = aged["as_of"] - pd.Timedelta(hours=hours)
+    monkeypatch.setattr(data, "load_pipeline_status", lambda: aged)
+    return _run()
+
+
+def test_app_shows_late_dbt_tile(loaders, monkeypatch):
+    at = _dbt_age(monkeypatch, loaders, hours=40)  # between the 36 h warn and 72 h error thresholds
     assert any(m.value == "late" for m in at.metric)
+
+
+def test_app_shows_stale_dbt_tile_above_error_threshold(loaders, monkeypatch):
+    at = _dbt_age(monkeypatch, loaders, hours=80)
+    assert any(m.value == "stale" for m in at.metric)
+
+
+def test_app_lists_a_province_with_no_row_on_the_picked_day(loaders, monkeypatch):
+    # Gamma has a row only on the open day, so on the closed default day it must show as missing
+    extra = loaders["load_province_day"]
+    gamma = pd.DataFrame([_province("2026-12-23", "Gamma", pm=9.0, closed=False)])
+    both = pd.concat([extra, gamma], ignore_index=True)
+    monkeypatch.setattr(data, "load_province_day", lambda: both)
+    at = _run()
+    table = next(f for f in _tables(at) if "Province" in f.columns)
+    gamma_row = table[table["Province"] == "Gamma"].iloc[0]
+    assert "missing" in gamma_row["Status"]
+    assert pd.isna(gamma_row["PM2.5 daily mean"])
+
+
+def test_app_marks_open_day_when_it_is_the_default(loaders, monkeypatch):
+    open_only = pd.DataFrame([_province("2026-12-23", "Alpha", pm=10.0, closed=False)], columns=data.PROVINCE_COLUMNS)
+    monkeypatch.setattr(data, "load_province_day", lambda: open_only)
+    at = _run()  # no closed day, so the picker defaults to the open day
+    table = next(f for f in _tables(at) if "Province" in f.columns)
+    assert "provisional" in table["Status"].iloc[0]
+    assert "provisional" in at.get("vega_lite_chart")[0].proto.spec
+
+
+def test_app_marks_open_day_when_picked(loaders):
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.date_input[0].set_value(pd.Timestamp("2026-12-23").date()).run()
+    assert not at.exception
+    table = next(f for f in _tables(at) if "Province" in f.columns)
+    assert "provisional" in table["Status"].iloc[0]
 
 
 def test_app_shows_attribution(loaders):
     at = _run()
     assert any(render.ATTRIBUTION in c.value for c in at.caption)
+
+
+def test_app_scrubs_host_text_from_a_real_loader_error(monkeypatch):
+    # the real loaders run here; only the connection is faked, so the scrub in data.py is exercised end to end
+    import psycopg
+
+    def refuse(dsn=None):
+        raise psycopg.OperationalError("could not connect to db.example.supabase.co at 203.0.113.5")
+
+    monkeypatch.setattr(data, "connect_app", refuse)
+    at = _run()
+    text = _text(at)
+    assert len(at.error) >= 1
+    assert "db.example.supabase.co" not in text and "203.0.113.5" not in text
+    assert "OperationalError" in text

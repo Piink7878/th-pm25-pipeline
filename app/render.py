@@ -19,8 +19,8 @@ THRESHOLDS = {
 }
 
 STATUS_LABELS = {
-    "complete": "complete (22+ valid hours)",
-    "partial": "partial (12-21 valid hours)",
+    "complete": "complete (22+ of 24 hours with valid readings)",
+    "partial": "partial (12-21 of 24 hours with valid readings)",
     "missing": "missing (too few valid hours or no station)",
     "archive": "archive (yearly archive, no hour count)",
 }
@@ -81,6 +81,7 @@ def province_chart_spec(series: pd.DataFrame) -> dict:
             "date_bkk": pd.Timestamp(r["date_bkk"]).date().isoformat(),
             "pm25_mean": None if pd.isna(r["pm25_mean"]) else float(r["pm25_mean"]),
             "status": r["status"],
+            "day_closed": bool(r["day_closed"]),
         }
         for r in series.to_dict("records")
     ]
@@ -98,6 +99,8 @@ def province_chart_spec(series: pd.DataFrame) -> dict:
                     "x": x,
                     "y": {"field": "pm25_mean", "type": "quantitative", "title": "PM2.5 daily mean"},
                     "color": {"field": "status", "type": "nominal"},
+                    # the open day is drawn faded and labelled, so a provisional number never reads as final
+                    "opacity": {"condition": {"test": "!datum.day_closed", "value": 0.45}, "value": 1},
                 },
             },
             {
@@ -105,6 +108,11 @@ def province_chart_spec(series: pd.DataFrame) -> dict:
                 "data": {"values": missing},
                 "mark": {"type": "text", "text": "missing", "dy": -4},
                 "encoding": {"x": x, "y": {"datum": 0}},
+            },
+            {
+                "transform": [{"filter": "!datum.day_closed && datum.status != 'missing'"}],
+                "mark": {"type": "text", "text": "provisional", "dy": -6},
+                "encoding": {"x": x, "y": {"field": "pm25_mean", "type": "quantitative"}},
             },
         ],
     }

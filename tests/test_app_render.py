@@ -147,3 +147,17 @@ def test_age_minutes_and_time_format():
     assert render.age_minutes(as_of, None) is None
     assert render.fmt_time(as_of) == "2026-12-24 09:00 ICT"
     assert render.fmt_time(None) == "unknown"
+
+
+def test_province_chart_spec_marks_open_day_provisional():
+    df = _frame([("P", "2026-12-01", "live", 10.0, "complete", 23, 2, True),
+                 ("P", "2026-12-02", "live", 11.0, "partial", 14, 2, False)])
+    spec = render.province_chart_spec(render.province_series(df, "P", days=2))
+    assert [v["day_closed"] for v in spec["data"]["values"]] == [True, False]
+    assert "day_closed" in spec["layer"][0]["encoding"]["opacity"]["condition"]["test"]
+    assert spec["layer"][2]["mark"]["text"] == "provisional"
+
+
+def test_status_labels_use_the_legend_wording():
+    assert "22+ of 24 hours with valid readings" in render.STATUS_LABELS["complete"]
+    assert "12-21 of 24 hours with valid readings" in render.STATUS_LABELS["partial"]

@@ -50,23 +50,20 @@ LEGEND = [
     ("archive", "yearly archive, no hour count"),
     ("provisional", "today, not closed"),
 ]
+UNIT_NOTE = ("PM2.5 daily mean: the mean of station-day means over the Bangkok day, in µg/m³ "
+             "(the unit as published by the source; not independently confirmed).")
 
 
-def load(loader, label: str):
-    """Run one section's loader; a failure shows one error line and the rest of the page still renders."""
+def attempt(loader):
+    """Run one section's loader. A failure returns the error, so only that section shows it."""
     try:
-        return loader()
+        return loader(), None
     except data.AppDataError as exc:
-        st.error(f"{label} could not be loaded (error type: {exc}). Reload the page in a minute to retry.")
-        return None
+        return None, exc
 
 
-def as_of_text() -> str:
-    try:
-        status = pipeline_status()
-    except data.AppDataError:
-        return "unknown"
-    return render.fmt_time(status["as_of"].iloc[0]) if not status.empty else "unknown"
+def show_error(label: str, exc: Exception) -> None:
+    st.error(f"{label} could not be loaded (error type: {exc}). Reload the page in a minute to retry.")
 
 
 def age_text(age: float | None) -> str:
@@ -75,33 +72,39 @@ def age_text(age: float | None) -> str:
     return f"{age:.0f} min ago" if age < 120 else f"{age / 60:.1f} h ago"
 
 
-def province_tab(df: pd.DataFrame | None) -> None:
-    if df is None:
-        return
+def province_tab(df: pd.DataFrame) -> None:
     if df.empty:
         st.info("No province data yet.")
         return
     days = pd.to_datetime(df["date_bkk"]).dt.date
     default = render.latest_closed_day(df) or days.max()
     picked = st.date_input("Bangkok day", value=default, min_value=days.min(), max_value=days.max())
-    day = df[days == picked].sort_values("pm25_mean", ascending=False, na_position="last")
+    rows = df[days == picked]
     st.subheader(f"Province PM2.5 on {picked}")
-    if day.empty:
+    if rows.empty:
         st.info("No rows for this day.")
     else:
+        # every known province appears on the picked day; one with no row there is missing, not dropped
+        closed = bool(rows["day_closed"].astype(bool).all())
+        day = pd.DataFrame({"province": sorted(df["province"].unique())}).merge(rows, on="province", how="left")
+        day["status"] = day["status"].fillna("missing")
+        day["day_closed"] = day["day_closed"].fillna(closed).astype(bool)
+        day = day.sort_values("pm25_mean", ascending=False, na_position="last")
         st.dataframe(pd.DataFrame({
             "Province": day["province"].values,
             "PM2.5 daily mean": day["pm25_mean"].values,
-            "Status": [render.badge(s, bool(c)) for s, c in zip(day["status"], day["day_closed"])],
+            "Status": [render.badge(s, c) for s, c in zip(day["status"], day["day_closed"])],
             "Hours and stations": [render.trust_text(r) for _, r in day.iterrows()],
         }), hide_index=True)
+        st.caption(UNIT_NOTE)
         st.caption("A missing province shows no number: its day had too few valid hours or no station.")
 
     province = st.selectbox("Province", sorted(df["province"].unique()))
     series = render.province_series(df, province, 30)
     st.subheader(f"{province}: last 30 days")
     st.vega_lite_chart(spec=render.province_chart_spec(series))
-    st.caption("Bars are the daily mean; a gap is a day with no number (missing), never zero.")
+    st.caption("Bars are the daily mean; a gap is a day with no number (missing), never zero. "
+               "The faded bar is today, not closed (provisional).")
     st.dataframe(pd.DataFrame({
         "Bangkok day": series["date_bkk"].dt.date,
         "PM2.5 daily mean": series["pm25_mean"].values,
@@ -118,10 +121,11 @@ def chart(frame: pd.DataFrame, note: str) -> None:
     st.caption(note)
 
 
-def reliability_tab() -> None:
-    status = load(pipeline_status, "Pipeline status")
+def reliability_tab(status: pd.DataFrame | None, status_error: Exception | None) -> None:
     st.subheader("Freshness")
-    if status is None or status.empty:
+    if status_error is not None:
+        show_error("Pipeline status", status_error)
+    elif status.empty:
         st.info("No pipeline status yet.")
     else:
         row = status.iloc[0]
@@ -135,14 +139,16 @@ def reliability_tab() -> None:
             col.caption(f"last ok {render.fmt_time(row[field])}, {age_text(age)}")
         st.caption("A stale dbt build tile means the scheduled build has stopped running.")
 
-    coll = load(collection_day, "Collection and revisions")
-    if coll is not None:
+    coll, err = attempt(collection_day)
+    if err is not None:
+        show_error("Collection and revisions", err)
+    else:
         st.subheader("Collection per day")
         if coll.empty:
             st.info("No rows in the last 60 days.")
         else:
             by_day = coll.set_index("date_bkk")
-            hit = (by_day["ok_polls"] / by_day["expected_polls"].where(by_day["expected_polls"] > 0))
+            hit = by_day["ok_polls"] / by_day["expected_polls"].where(by_day["expected_polls"] > 0)
             chart(hit.rename("poll hit rate").to_frame(),
                   "What this shows: the share of expected polls that succeeded, per Bangkok day.")
             chart(by_day[["history_syncs_ok", "history_syncs_failed"]],
@@ -152,8 +158,10 @@ def reliability_tab() -> None:
             chart(by_day[["stations_reporting"]],
                   "What this shows: how many stations reported on each day.")
 
-    rejections = load(rejections_day, "Rejected rows")
-    if rejections is not None:
+    rejections, err = attempt(rejections_day)
+    if err is not None:
+        show_error("Rejected rows", err)
+    else:
         st.subheader("Rejected rows by reason")
         for source in ("live", "history"):
             sub = rejections[rejections["source"] == source]
@@ -165,8 +173,10 @@ def reliability_tab() -> None:
                                       fill_value=0),
                       "What this shows: rows the pipeline refused, by reason, per day.")
 
-    cov = load(source_coverage_day, "Source coverage")
-    if cov is not None:
+    cov, err = attempt(source_coverage_day)
+    if err is not None:
+        show_error("Source coverage", err)
+    else:
         st.subheader("Source coverage")
         if cov.empty:
             st.info("No rows in the last 60 days.")
@@ -184,7 +194,11 @@ def reliability_tab() -> None:
 
 st.set_page_config(page_title="PM2.5 in Thai provinces", layout="wide")
 st.title("How much PM2.5 was there in each Thai province, and how far can you trust it?")
-st.caption(f"As of {as_of_text()}")
+
+# loaded once per rerun: the header's as-of time and the freshness tiles share this frame
+status, status_error = attempt(pipeline_status)
+as_of = render.fmt_time(status["as_of"].iloc[0]) if status is not None and not status.empty else "unknown"
+st.caption(f"As of {as_of}")
 st.caption(render.ATTRIBUTION)
 
 with st.expander("How far to trust a number"):
@@ -192,6 +206,10 @@ with st.expander("How far to trust a number"):
 
 tab_province, tab_reliability = st.tabs(["Province PM2.5", "Pipeline reliability"])
 with tab_province:
-    province_tab(load(province_day, "Province data"))
+    frame, err = attempt(province_day)
+    if err is not None:
+        show_error("Province data", err)
+    else:
+        province_tab(frame)
 with tab_reliability:
-    reliability_tab()
+    reliability_tab(status, status_error)
