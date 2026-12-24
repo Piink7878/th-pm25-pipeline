@@ -91,3 +91,33 @@ def test_connect_app_ignores_insecure_env_mode(captured, monkeypatch):
     monkeypatch.setenv("PM25_SSLMODE", "disable")
     data.connect_app(REMOTE)
     assert captured["kwargs"]["sslmode"] == "verify-full"
+
+
+@pytest.mark.parametrize(
+    "loader, columns, expected",
+    [
+        (data.load_province_day, data.PROVINCE_COLUMNS, {"pm25_mean": "float64", "date_bkk": "datetime64[us]"}),
+        (data.load_collection_day, data.COLLECTION_COLUMNS, {"ok_polls": "int64", "date_bkk": "datetime64[us]"}),
+        (data.load_source_coverage_day, data.COVERAGE_COLUMNS, {"live_station_hours": "int64"}),
+    ],
+)
+def test_empty_load_keeps_declared_dtypes(monkeypatch, loader, columns, expected):
+    class Empty:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, sql):
+            return self
+
+        def fetchall(self):
+            return []
+
+    monkeypatch.setattr(data, "connect_app", lambda dsn=None: Empty())
+    frame = loader()
+    assert list(frame.columns) == columns
+    assert frame.empty
+    for col, dtype in expected.items():
+        assert str(frame[col].dtype) == dtype or str(frame[col].dtype).startswith(dtype.split("[")[0])

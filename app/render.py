@@ -20,12 +20,14 @@ THRESHOLDS = {
 STATUS_LABELS = {
     "complete": "complete (22+ valid hours)",
     "partial": "partial (12-21 valid hours)",
-    "missing": "missing (under 12 valid hours, no value shown)",
+    "missing": "missing (too few valid hours or no station)",
     "archive": "archive (yearly archive, no hour count)",
 }
 
 # placeholder: Task 4 sets the verbatim wording from docs/findings/terms.md
 ATTRIBUTION = "ATTRIBUTION_PLACEHOLDER"
+
+MISSING_TEXT = "no readings for this day (missing)"
 
 
 def badge(status: str, day_closed: bool) -> str:
@@ -38,9 +40,14 @@ def _stations(n: int) -> str:
 
 
 def trust_text(row: pd.Series) -> str:
+    # absent days (from province_series) have NaN stations and no source: missing, never archive
+    if pd.isna(row["stations_used"]):
+        return MISSING_TEXT
     stations = _stations(int(row["stations_used"]))
-    if row["source"] == "archive" or pd.isna(row["hours_behind"]):
+    if row["source"] == "archive":
         return f"yearly archive, no hour count, {stations}"
+    if pd.isna(row["hours_behind"]):
+        return MISSING_TEXT
     # the mart column hours_behind counts valid hours, not hours behind
     return f"{int(row['hours_behind'])} of 24 hours with valid readings, {stations}, {row['source']} source"
 
@@ -53,6 +60,8 @@ def latest_closed_day(df: pd.DataFrame) -> date | None:
 
 
 def province_series(df: pd.DataFrame, province: str, days: int) -> pd.DataFrame:
+    if df.empty:
+        return pd.DataFrame(columns=df.columns)
     rows = df[df["province"] == province].copy()
     rows["date_bkk"] = pd.to_datetime(rows["date_bkk"])
     # shortcut: live and archive never overlap for one province-day in the mart; if they ever do, keep the last
@@ -74,23 +83,27 @@ def province_chart_spec(series: pd.DataFrame) -> dict:
         }
         for r in series.to_dict("records")
     ]
+    missing = [v for v in values if v["status"] == "missing"]
+    # UTC time unit: 'YYYY-MM-DD' strings must not shift a day in a viewer's local timezone
+    x = {"field": "date_bkk", "type": "temporal", "timeUnit": "utcyearmonthdate", "title": "Bangkok day"}
     return {
         "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
         "data": {"values": values},
-        "encoding": {"x": {"field": "date_bkk", "type": "temporal", "title": "Bangkok day"}},
         "layer": [
             {
                 "transform": [{"filter": "datum.status != 'missing'"}],
                 "mark": "bar",
                 "encoding": {
+                    "x": x,
                     "y": {"field": "pm25_mean", "type": "quantitative", "title": "PM2.5 daily mean"},
                     "color": {"field": "status", "type": "nominal"},
                 },
             },
             {
-                "transform": [{"filter": "datum.status == 'missing'"}],
+                # one datum per missing day, drawn on the baseline so no bar or line crosses the gap
+                "data": {"values": missing},
                 "mark": {"type": "text", "text": "missing", "dy": -4},
-                "encoding": {"y": {"value": 0}},
+                "encoding": {"x": x, "y": {"datum": 0}},
             },
         ],
     }

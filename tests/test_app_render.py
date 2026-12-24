@@ -43,7 +43,33 @@ def test_series_keeps_missing_days_as_gaps():
 def test_series_absent_days_are_not_provisional():
     df = _frame([("P", "2026-12-05", "live", 10.0, "partial", 14, 1, False)])
     out = render.province_series(df, "P", days=3)
-    assert render.badge(out.iloc[-1]["status"], out.iloc[-1]["day_closed"]).endswith("provisional")
+    absent = out[out["pm25_mean"].isna()]
+    assert len(absent) == 2
+    assert absent["day_closed"].map(bool).all()
+    assert all("provisional" not in render.badge(r["status"], r["day_closed"]) for _, r in absent.iterrows())
+    open_day = out.iloc[-1]
+    assert "provisional" in render.badge(open_day["status"], open_day["day_closed"])
+
+
+def test_province_series_empty_frame_keeps_columns():
+    out = render.province_series(_frame([]), "P", days=5)
+    assert out.empty
+    assert list(out.columns) == list(_frame([]).columns)
+
+
+def test_trust_text_missing_day_does_not_crash():
+    row = _row(hours_behind=float("nan"), stations_used=float("nan"), source=float("nan"))
+    assert render.trust_text(row) == render.MISSING_TEXT
+
+
+def test_trust_text_missing_live_day_is_not_archive():
+    row = _row(hours_behind=float("nan"), stations_used=0, source="live")
+    assert render.trust_text(row) == render.MISSING_TEXT
+
+
+def test_trust_text_archive_day_has_no_hour_count():
+    row = _row(hours_behind=float("nan"), stations_used=2, source="archive")
+    assert "archive" in render.trust_text(row) and "no hour count" in render.trust_text(row)
 
 
 def test_trust_text_names_hours_and_stations():
@@ -99,6 +125,11 @@ def test_province_chart_spec_has_a_row_per_day_and_null_for_missing():
     assert len(values) == 3
     assert values[1]["pm25_mean"] is None and values[1]["status"] == "missing"
     assert values[2]["pm25_mean"] == 12.5 and values[2]["status"] == "partial"
+    missing_layer = spec["layer"][1]
+    assert missing_layer["mark"]["text"] == "missing"
+    assert missing_layer["encoding"]["y"] == {"datum": 0}
+    assert [v["date_bkk"] for v in missing_layer["data"]["values"]] == ["2026-12-02"]
+    assert all(layer["encoding"]["x"]["timeUnit"] == "utcyearmonthdate" for layer in spec["layer"])
 
 
 def test_status_ttl_is_at_most_60s():

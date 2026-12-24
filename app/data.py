@@ -45,35 +45,39 @@ def connect_app(dsn: str | None = None) -> psycopg.Connection:
     return psycopg.connect(url, connect_timeout=10, **tls_kwargs(url, APP_CERT, force_verify=True))
 
 
-def _select(view: str, columns: list[str]) -> pd.DataFrame:
-    # shortcut: one plain select per call, no paging; the views are capped to the last 60 days or one row
+def _select(view: str, columns: list[str], dtypes: dict[str, str]) -> pd.DataFrame:
+    # shortcut: one plain select per call, no paging. The province view holds the whole mart; the other
+    # views are capped to the last 60 days in their SQL (raw retention).
     sql = f"select {', '.join(columns)} from app.{view}"
     try:
         with connect_app() as conn:
             rows = conn.execute(sql).fetchall()
     except Exception as exc:
         raise AppDataError(type(exc).__name__) from None
-    return pd.DataFrame(rows, columns=columns)
-
-
-def load_province_day() -> pd.DataFrame:
-    frame = _select("app_province_day", PROVINCE_COLUMNS)
-    # numeric comes back as Decimal; the render layer needs floats (None -> NaN)
-    frame["pm25_mean"] = pd.to_numeric(frame["pm25_mean"])
+    frame = pd.DataFrame(rows, columns=columns)
+    for col, kind in dtypes.items():
+        # numeric comes back as Decimal for numeric columns; a typed frame also holds for an empty result
+        frame[col] = pd.to_datetime(frame[col]) if kind == "date" else pd.to_numeric(frame[col]).astype(kind)
     return frame
 
 
+def load_province_day() -> pd.DataFrame:
+    return _select("app_province_day", PROVINCE_COLUMNS, {"date_bkk": "date", "pm25_mean": "float64"})
+
+
 def load_collection_day() -> pd.DataFrame:
-    return _select("app_collection_day", COLLECTION_COLUMNS)
+    counts = {c: "int64" for c in COLLECTION_COLUMNS if c not in ("date_bkk",)}
+    return _select("app_collection_day", COLLECTION_COLUMNS, {"date_bkk": "date", **counts})
 
 
 def load_rejections_day() -> pd.DataFrame:
-    return _select("app_rejections_day", REJECTIONS_COLUMNS)
+    return _select("app_rejections_day", REJECTIONS_COLUMNS, {"date_bkk": "date", "rows": "int64"})
 
 
 def load_source_coverage_day() -> pd.DataFrame:
-    return _select("app_source_coverage_day", COVERAGE_COLUMNS)
+    counts = {c: "int64" for c in COVERAGE_COLUMNS if c != "date_bkk"}
+    return _select("app_source_coverage_day", COVERAGE_COLUMNS, {"date_bkk": "date", **counts})
 
 
 def load_pipeline_status() -> pd.DataFrame:
-    return _select("app_pipeline_status", PIPELINE_COLUMNS)
+    return _select("app_pipeline_status", PIPELINE_COLUMNS, {})

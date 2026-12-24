@@ -6,10 +6,22 @@ from psycopg.conninfo import conninfo_to_dict
 DEFAULT_URL = "postgresql://pm25:pm25@localhost:5432/pm25"
 LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1"}
 INSECURE_SSLMODES = {"disable", "allow", "prefer"}
+LOOPBACK_ADDRS = {"127.0.0.1", "::1"}
 
 
 class DbError(Exception):
     pass
+
+
+def _remote(params: dict) -> bool:
+    """True when libpq would reach a non-loopback address (host, hostaddr or PGHOST/PGHOSTADDR)."""
+    host = str(params.get("host") or os.environ.get("PGHOST", ""))  # PGHOST applies only with no host
+    names = host.split(",") if host else [""]
+    hostaddr = str(params.get("hostaddr") or os.environ.get("PGHOSTADDR", ""))
+    addrs = hostaddr.split(",") if hostaddr else []
+    return any(n.lower() not in LOCAL_HOSTS and not n.startswith("/") for n in names) or any(
+        a not in LOOPBACK_ADDRS for a in addrs
+    )
 
 
 def tls_kwargs(dsn: str, rootcert: str = "", force_verify: bool = False) -> dict:
@@ -19,14 +31,13 @@ def tls_kwargs(dsn: str, rootcert: str = "", force_verify: bool = False) -> dict
     force_verify (the app) ignores both and uses verify-full with rootcert. Local hosts get no extras.
     """
     params = conninfo_to_dict(dsn)
-    hosts = str(params.get("host", "")).split(",")
-    remote = any(h not in LOCAL_HOSTS and not h.startswith("/") for h in hosts)
-    if not remote:
+    if not _remote(params):
         return {}
     if force_verify:
         return {"sslmode": "verify-full", "sslrootcert": rootcert}
     env_mode = os.environ.get("PM25_SSLMODE", "")
-    if (env_mode or params.get("sslmode", "")) in INSECURE_SSLMODES:
+    # the effective mode is checked: PM25_SSLMODE overrides a DSN sslmode, as in connect_kwargs
+    if (env_mode or str(params.get("sslmode", ""))).lower() in INSECURE_SSLMODES:
         raise DbError("insecure sslmode refused for a remote host")
     kwargs = {}
     if rootcert:

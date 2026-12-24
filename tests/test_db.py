@@ -1,6 +1,6 @@
 import pytest
 
-from src.db import DbError, connect_kwargs
+from src.db import DbError, connect_kwargs, tls_kwargs
 
 
 @pytest.fixture(autouse=True)
@@ -57,3 +57,36 @@ def test_connect_kwargs_rejects_insecure_sslmode_for_remote_host(monkeypatch, mo
 def test_connect_kwargs_insecure_sslmode_is_allowed_for_local_host(monkeypatch):
     monkeypatch.setenv("PM25_SSLMODE", "disable")
     assert connect_kwargs("postgresql://pm25:pm25@localhost:5433/pm25") == {}
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://u:p@localhost/postgres?hostaddr=203.0.113.5&sslmode=disable",
+        "postgresql://u:p@/postgres?hostaddr=203.0.113.5&sslmode=disable",
+        "postgresql://u:p@/postgres?sslmode=DISABLE",
+    ],
+)
+def test_remote_hostaddr_or_pghost_is_treated_as_remote(monkeypatch, url):
+    monkeypatch.setenv("PGHOST", "db.example.com")
+    with pytest.raises(DbError):
+        connect_kwargs(url)
+
+
+def test_pghost_only_applies_when_host_is_empty(monkeypatch):
+    monkeypatch.setenv("PGHOST", "db.example.com")
+    assert connect_kwargs("postgresql://u:p@localhost/postgres?sslmode=disable") == {}
+
+
+def test_hostaddr_remote_forced_to_verify_full(monkeypatch):
+    kwargs = tls_kwargs(
+        "postgresql://u:p@localhost/postgres?hostaddr=203.0.113.5&sslmode=disable",
+        "ca.pem",
+        force_verify=True,
+    )
+    assert kwargs == {"sslmode": "verify-full", "sslrootcert": "ca.pem"}
+
+
+def test_loopback_hostaddr_stays_local(monkeypatch):
+    monkeypatch.delenv("PGHOST", raising=False)
+    assert connect_kwargs("postgresql://u:p@localhost/postgres?hostaddr=127.0.0.1&sslmode=disable") == {}
