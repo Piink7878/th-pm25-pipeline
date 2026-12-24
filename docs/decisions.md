@@ -1,5 +1,27 @@
 # Decisions and evidence
 
+## Headline decisions
+
+1. **Why Postgres.** One free Postgres (Supabase) holds raw, clean and mart, so each number can be traced by SQL in the same place. The free tier is about 0.5 GB, so storage was measured before any load and the design was changed to fit ([storage.md](findings/storage.md)). BigQuery sandbox was rejected because its 60-day table expiry would break the dashboard ([spec, section 7](superpowers/specs/2026-12-22-pm25-pipeline-design.md)).
+2. **Why pg_cron dispatch plus GitHub Actions, not Airflow.** Supabase pg_cron fires the jobs on time and GitHub Actions runs them. GitHub `schedule` alone fired 2 of 23 slots, while pg_cron dispatch hit 38 of 38 ([scheduling.md](findings/scheduling.md)). Airflow would be a second orchestrator for three jobs (tool-stacking). **What I would use at scale:** a managed orchestrator such as Airflow, with per-task retries, alerts and logs, once there are many dependent jobs.
+3. **dbt as the gate.** Quality checks are dbt tests with error severity on the candidate province-day mart, plus source freshness. A failing gate blocks the published mart rather than publishing with a warning; the seeded-fault demo shows this ([dbt.md](findings/dbt.md)).
+4. **History is the hourly source; live is reconciliation.** The live `value` is a 24-hour rolling mean, not an hour ([verdict](#hourly-vs-24-hour-rolling-verdict)). Hourly values come from the history service. The live feed is compared with history by a warn-only test, because a gate there would block the mart whenever the source changes its smoothing ([Part 4, decision 7](#part-4-results-and-decisions)).
+5. **Status thresholds 22 and 12, and a 96 h reprocess window.** A province-day is `complete` from 22 or more valid hours, `partial` from 12 to 21, and `missing` below 12, with no zero and no interpolation ([status thresholds](#status-thresholds-as-built)). Clean is incremental and reprocesses the last 96 h, so late revisions land without a full rebuild ([Part 4, decision 6](#part-4-results-and-decisions)).
+6. **60-day raw retention with guarded deletes.** Raw history is deleted only where clean already holds the same key, and the job is a dry run unless told otherwise. At 12 months the projection is 240.9 MB, 48.2% of the 500 MB cap, which the user kept as the retention choice ([storage.md](findings/storage.md); [Part 4, decision 6](#part-4-results-and-decisions)).
+
+## Operations calendar
+
+Dates in UTC. Each row says what to do and where the evidence lives.
+
+| Date (UTC) | What happens | What to do | Evidence |
+|---|---|---|---|
+| 2026-12-29 07:32 | Air4Thai leaf certificate lapses | Polls must fail cleanly; never disable verification. After that time, record the poll outcome from `ops.poll_log` and the Actions runs (counts and error types only) and clear or restate the open item. | [ingest.md](findings/ingest.md); [open items](#open-items-as-of-2026-12-24) |
+| 2027-03-12 | Pinned intermediates in `certs/le-intermediates.pem` expire | Refresh the bundle before this date, or verifying clients fail. | [open items](#open-items-as-of-2026-12-24) |
+| 2027-03-23 | GitHub dispatch token expires | Rotate it: edit `github_dispatch_token` in the Supabase Vault UI. Then check `net._http_response` status codes; only 200 or 204 is expected. | [scheduling.md, token expiry](findings/scheduling.md) |
+| Before month 10 (about 2027-10) | Raw retention and clean growth | Revisit: clean reaches the 250 MB gate after about 13 months at 60-day retention. Levers: bound clean by retention, narrow clean columns, change archive scope. | [storage.md](findings/storage.md) |
+| No date (open) | History service terms and rate limits | Not found in any page read. Contacting the data owner would close it. Until then the app shows aggregates only, with attribution. | [terms.md](findings/terms.md) |
+| No date (open) | Air4Thai live feed terms | Same as above. | [terms.md](findings/terms.md) |
+
 ## Task 2: CI and secret scan
 - First green CI run (tests against a Postgres service container, gitleaks scan): https://github.com/Piink7878/th-pm25-pipeline/actions/runs/51115919587
 - Secret scan scope: a push run scans only the pushed commits. A `workflow_dispatch` run scans the full history. There is no schedule: dispatch the workflow to re-scan history, for example before publishing.
@@ -71,7 +93,7 @@ G2 (idempotent loads) holds for raw within the 60-day raw window. A day or month
 
 Why the old criterion was wrong: "identical consecutive pairs below 10% means hourly" cannot separate the two. A 1-decimal rolling mean has about 8.9% identical consecutive pairs, so it passes the 10% bar. The criterion is replaced by the reconciliation: `recon_live_vs_history` (each live value against the mean of the station's valid history hours T-23..T), with the warn test `recon_agreement_rate` (warns below 90% agreement with at least 100 comparable rows). Re-run with `dbt build --select recon_live_vs_history recon_agreement_rate`.
 
-## Certificate expiry (PENDING)
+## Certificate expiry (outcome open until 2026-12-29 07:32 UTC)
 The Air4Thai leaf certificate expires 2026-12-29 07:32 UTC. The outcome is not recorded yet. The user-approved rule: check daily; if it lapses, polls fail cleanly, the gap is reported, verification is never disabled, and the bundle is refreshed if the chain changes. About 48 failure emails per day are expected.
 
 ## Open items for Part 3
