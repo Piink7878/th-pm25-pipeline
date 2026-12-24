@@ -5,8 +5,8 @@ Measured up to 2026-12-22 21:22 UTC (live). Archive loads ran against Supabase a
 ## Collection start
 
 - Collection start: run 51154244678, started 2026-12-22 19:52:42 UTC (poll_id 1, manual `workflow_dispatch`).
-- First scheduled run: PENDING. No scheduled run observed as of 2026-12-22 21:22 UTC: `gh run list --workflow ingest-live.yml` returned only the two manual runs below (both `workflow_dispatch`). The cron (`7,37 * * * *`) was due at 20:37 and 21:07 UTC and had not fired by 21:22 UTC.
-- Observed cron delay (scheduled time vs `started_at`): PENDING (no scheduled run yet).
+- First scheduled run (superseded, Part 4): GitHub's own `schedule` trigger fired for only 2 of 23 slots on 2026-12-23 (00:20 and 06:28 UTC, at least 14 minutes late), so it is now only a backstop. The collector is triggered by Supabase pg_cron dispatch (`7,37 * * * *`) since 2026-12-23 13:37 UTC: 38 of 38 slots succeeded up to 2026-12-24 08:07 UTC, each run created about 1 s after the slot (see `docs/findings/scheduling.md`).
+- Observed trigger delay: GitHub `schedule` at least 14 minutes late, pg_cron dispatch about 1 s (`docs/findings/scheduling.md`).
 
 ## Runs
 
@@ -17,7 +17,7 @@ Live polls (`ops.poll_log` on Supabase, one row per Actions run):
 | 51154244678 | workflow_dispatch | 1 | ok | 181 | 0 | 0 | 0 | 2026-12-22 19:52:42 | n/a (manual) |
 | 51170010395 | workflow_dispatch | 2 | ok | 160 | 21 | 0 | 0 | 2026-12-22 21:07:23 | n/a (manual) |
 
-Scheduled runs: not yet observed. PENDING: the first scheduled run, its delay, and at least 4 scheduled polls (the Part 2 exit check asks for 4; not met).
+Scheduled runs: observed, see `docs/findings/scheduling.md` (GitHub `schedule` 2 of 23 slots; pg_cron dispatch 38 of 38). The Part 2 exit check asked for 4 scheduled polls: met by the pg_cron dispatches.
 
 Archive loads: Supabase only, run outside Actions (no Actions run ID). Controller run at about 2026-12-22 20:00 UTC with `python scripts/backfill_archive.py --years 2566 2567 --target supabase`. Run 2 was immediately after run 1. No local archive counts are kept in this doc.
 
@@ -72,12 +72,12 @@ Gate for Part 3: superseded (Part 4). Verdict: the live `value` is a 24-hour rol
 - Test note (final review runs, local port 5433): at 27ba7b2 the full suite was 116 passed (92 unit + 24 integration); at 7234492 it is 118 passed (93 unit + 25 integration).
 - Supabase: archive run 2 (re-run) reports `unchanged` 15272 (2566) and 34420 (2567), table above. Query Q5: 49692 rows, 0 duplicate `(station_id, date_bkk)`.
 - Live back-to-back polls: run 51154244678 inserted 181 (all at 19:00 UTC except 21 older hours); run 51170010395 inserted 160, existing 21, conflicting 0. Query Q6 shows the 160 inserted rows are all newer than the same station's poll-1 hour (0 of 160 joined stations went backwards), and they sit at 20:00 (39) and 21:00 (121). The 21 existing are the 21 stations whose poll-1 hour was older than 19:00 (11 at 16:00, 4 at 10:00, 6 singles). This matches the counts; it is inferred, because existing rows are not logged per row.
-- The 21 existing are 12% of the stations, not a high share. The brief's "rows_existing high" expectation applies to 30-minute back-to-back polls, which need the scheduled runs (PENDING). The two manual runs were 75 minutes apart, so most stations had advanced.
+- The 21 existing are 12% of the stations, not a high share. The brief's "rows_existing high" expectation applies to 30-minute back-to-back polls, which need the scheduled runs (resolved in Part 4: pg_cron dispatch, see scheduling.md). The two manual runs were 75 minutes apart, so most stations had advanced.
 - Verdict: the archive path shows the re-run change-nothing result on Supabase. The live path shows it only through the stub test and one re-poll with 21 existing and 0 conflicting. The scheduled runs (PENDING above) are still needed for the live exit check.
 
 ## Open items
 
-- PENDING: scheduled-run evidence (first scheduled run, delay, at least 4 scheduled polls, run IDs).
+- Scheduled-run evidence: resolved in Part 4 (pg_cron dispatch, 38 of 38 slots; run IDs and delays in `docs/findings/scheduling.md`).
 - PENDING: certificate outcome. The leaf expires 2026-12-29 07:32 UTC, which has not passed. Record the poll outcome after that time (see Known limits).
 
 ## Queries

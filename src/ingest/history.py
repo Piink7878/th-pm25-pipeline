@@ -314,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
                 windows = chunk_windows(args.since, _bkk_date(now), MAX_DAYS_PER_REQUEST)
                 mode = "since"
             else:
-                hours = auto_hours(conn, now) if args.hours is None else args.hours
+                hours = auto_hours(conn, now) if args.hours in (None, "auto") else args.hours
                 windows = window_dates(now, hours)
                 mode = "window"
             result = run_sync(

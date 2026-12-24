@@ -38,7 +38,7 @@ Evidence and queries: `docs/findings/ingest.md`. Aggregates only; run IDs are Gi
 
 ## Part 2 results
 - Collection start: run 51154244678, 2026-12-22 19:52:42 UTC (poll_id 1).
-- Live: 2 manual runs (51154244678: 181 inserted; 51170010395: 160 inserted, 21 existing, 0 conflicting, 0 rejected). Supabase holds 341 station-hours for 181 stations. Scheduled runs: not yet observed (PENDING). The exit check's 4 scheduled polls is not met.
+- Live: 2 manual runs (51154244678: 181 inserted; 51170010395: 160 inserted, 21 existing, 0 conflicting, 0 rejected). Supabase holds 341 station-hours for 181 stations. Scheduled runs: resolved in Part 4 (pg_cron dispatch, 38 of 38 slots; see docs/findings/scheduling.md). The exit check's 4 scheduled polls is not met.
 - Archive (Supabase): 49,692 station-days (2566.csv 15,272; 2567.csv 34,420). A re-run reports `unchanged` for every row. The archive runs have no Actions run ID.
 - Database: 17,159,859 B = 3.43% of the 0.5 GB cap (query in `docs/findings/ingest.md`).
 - Payload: 107.5 B JSON average. `pm25` is a string at `payload->>'pm25'`.
@@ -141,7 +141,7 @@ Part 3 no longer proceeds on the hourly-reading assumption. The question is sett
 - **Freshness outcome:** the source freshness step runs after the recorder, so its result is not stored in `ops.dbt_run`. Resolved in Part 4: decision 8 (stored in `ops.dbt_run.freshness`).
 - **Closed days and spine end:** `day_closed` and the end of the spine are true only as of `built_at`. Part 4 must read them with `built_at`.
 - **Incremental and reprocess window:** the build is a full refresh; no window exists yet. Raw is kept 60 days (G2, `docs/decisions.md` Part 2). Resolved in Part 4: `clean_station_hour` is incremental with `reprocess_hours` = 96 (decision 6).
-- **Revision metrics:** `raw.air4thai_revision` has 26 rows on Supabase (2026-12-23), and 26 clean rows have `n_versions > 1`, so real revisions exist. Resolved in Part 4: revision rates per day in `sql/queries/reliability.sql` (`history_revisions_by_day`, `live_revisions_by_day`).
+- **Revision metrics:** `raw.air4thai_revision` has 26 rows on Supabase (2026-12-23), and 26 clean rows have `n_versions > 1`, so real revisions exist. Resolved in Part 4: revision counts per day in `sql/queries/reliability.sql` (`history_revisions_by_day`, `live_revisions_by_day`).
 - **`ops.dbt_run` metrics:** one row per build with status, counts and failed-test IDs. A seeded-fault row is local evidence only.
 - **Stale poll rows:** a `running` poll row older than 10 minutes counts as failed.
 - **TLS:** `verify-full` for Supabase was planned for Part 4. Resolved in Part 4: the verify-full option is built and checked locally (see "TLS verification option"); CI stays on `require`.

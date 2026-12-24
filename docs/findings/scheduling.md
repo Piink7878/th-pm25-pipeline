@@ -119,7 +119,7 @@ Window: 2026-12-23 13:37 UTC (first pg_cron `ingest-live` slot) to 2026-12-24 08
 - pg_cron hit rate, `ingest-live-dispatch`: 38 of 38 slots (`:07` and `:37`) show `succeeded` in `cron.job_run_details`.
 - GitHub side (`gh run list --workflow ingest-live.yml`): 38 runs with event `workflow_dispatch` and conclusion `success` in the same window, the first being 51345663393. The same window also has 4 runs with event `schedule` (GitHub backstop, all `success`). They add polls on top of the pg_cron ones, so 38 is the pg_cron hit count, not the total number of polls.
 - `ops.poll_log.trigger` is NULL for polls logged before migration 003 reached Supabase (about 16:52 UTC on 2026-12-23). A count from `poll_log` alone therefore undercounts the early slots. That is a logging gap, not a missed slot. Use the pg_cron and GitHub counts above.
-- Actions log check of run 51500885552: grepped for the pooler host, `postgres://` and a GitHub token pattern: 0 hits.
+- Actions log check (grepped for the pooler host, `postgres://` and GitHub token patterns): 0 hits in the logs of the first pg_cron-dispatched history sync (51489998296), the first pg_cron-dispatched build (51500885552) and run 51345663393.
 - Hour-of-day agreement: the share of agreeing hours dips to 88-90% for live hours around 17-22 UTC (figure from the 2026-12-23 22:22 UTC build). Reproduce with the `recon_agreement_by_hour` block in `sql/queries/reliability.sql` (needs dbt).
 
 ## Cutover log

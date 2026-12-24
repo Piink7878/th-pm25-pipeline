@@ -307,3 +307,31 @@ def test_main_failure_prints_type_only(migrated_db, monkeypatch, capsys):
     captured = capsys.readouterr()
     assert captured.out.strip() == "failed: OSError"
     assert "zz-fake" not in captured.out + captured.err
+
+
+def test_hours_auto_alone_resolves_through_auto_hours(monkeypatch, capsys):
+    # regression: "--hours auto" used to reach window_dates() as the string "auto"
+    seen = {}
+
+    class FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    class Result:
+        status, error_type = "ok", None
+        requests_made = requests_failed = rows_inserted = rows_existing = 0
+        rows_conflicting = rows_rejected = 0
+
+    monkeypatch.setattr(history, "ca_bundle", lambda: None)
+    monkeypatch.setattr(history, "connect_target", lambda target: FakeConn())
+    monkeypatch.setattr(history, "auto_hours", lambda conn, now: 48)
+    monkeypatch.setattr(history, "stalest_first", lambda conn: [])
+    monkeypatch.setattr(
+        history, "window_dates", lambda now, hours: seen.setdefault("hours", hours) and []
+    )
+    monkeypatch.setattr(history, "run_sync", lambda *a, **k: Result())
+    assert main(["--target", "local", "--hours", "auto"]) == 0
+    assert seen["hours"] == 48
