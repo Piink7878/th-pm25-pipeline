@@ -68,12 +68,15 @@ def built_db():
     conn = connect(url)
     conn.autocommit = True
     try:
-        # same refusal rules as the other destructive fixtures (port 5432 only in CI, pm25_test locally)
+        # same refusal rules as the other destructive fixtures (port 5432 only in CI; locally only pm25_test)
         db_name = conn.execute("select current_database()").fetchone()[0]
-        reason = _guard(conn.info.host, conn.info.hostaddr, conn.info.port, db_name,
-                        os.environ.get("GITHUB_ACTIONS") == "true")
+        in_ci = os.environ.get("GITHUB_ACTIONS") == "true"
+        reason = _guard(conn.info.host, conn.info.hostaddr, conn.info.port, db_name, in_ci)
         if reason:
             pytest.fail(f"built_db refused: {reason}")
+        # this fixture drops six schemas: locally only the scratch database may be used, never the shared pm25
+        if not in_ci and db_name != "pm25_test":
+            pytest.fail("built_db refused: locally this fixture runs only on pm25_test")
         conn.execute("drop schema if exists raw, ref, ops, staging, clean, mart cascade")
         apply_migrations(conn)
         _run_dbt("seed")
@@ -200,13 +203,12 @@ def test_migration_is_idempotent(built_db):
     sql = MIGRATION.read_text(encoding="utf-8")
     # apply_migrations skips files already applied, so the text is executed directly, twice
     conn.execute(sql)
-    # a LOGIN set by the owner between two applications must survive (role attribute only, no password)
-    conn.execute("alter role pm25_reader login")
-    try:
+    # a LOGIN set by the owner between two applications must survive (role attribute only, no password);
+    # the whole step is rolled back, so the cluster-wide role is never left changed
+    with conn.transaction(force_rollback=True):
+        conn.execute("alter role pm25_reader login")
         conn.execute(sql)
         assert conn.execute("select rolcanlogin from pg_roles where rolname = 'pm25_reader'").fetchone()[0]
-    finally:
-        conn.execute("alter role pm25_reader nologin")
 
 
 def test_app_loaders_match_the_views(built_db, monkeypatch):

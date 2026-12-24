@@ -90,3 +90,17 @@ def test_hostaddr_remote_forced_to_verify_full(monkeypatch):
 def test_loopback_hostaddr_stays_local(monkeypatch):
     monkeypatch.delenv("PGHOST", raising=False)
     assert connect_kwargs("postgresql://u:p@localhost/postgres?hostaddr=127.0.0.1&sslmode=disable") == {}
+
+
+def test_service_file_dsn_is_treated_as_remote(monkeypatch):
+    # libpq fills host and sslmode from pg_service.conf: the check cannot see them, so it fails closed
+    monkeypatch.delenv("PM25_SSLMODE", raising=False)
+    monkeypatch.delenv("PGSERVICE", raising=False)
+    assert tls_kwargs("service=foo", rootcert="/c.crt", force_verify=True) == {
+        "sslmode": "verify-full",
+        "sslrootcert": "/c.crt",
+    }
+    monkeypatch.setenv("PGSERVICE", "foo")
+    assert tls_kwargs("dbname=x", rootcert="/c.crt", force_verify=True)["sslmode"] == "verify-full"
+    with pytest.raises(DbError):
+        tls_kwargs("service=foo sslmode=disable")

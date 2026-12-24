@@ -15,6 +15,9 @@ class DbError(Exception):
 
 def _remote(params: dict) -> bool:
     """True when libpq would reach a non-loopback address (host, hostaddr or PGHOST/PGHOSTADDR)."""
+    # a service file can supply host and sslmode that this check cannot read, so it counts as remote (fails closed)
+    if params.get("service") or os.environ.get("PGSERVICE"):
+        return True
     host = str(params.get("host") or os.environ.get("PGHOST", ""))  # PGHOST applies only with no host
     names = host.split(",") if host else [""]
     hostaddr = str(params.get("hostaddr") or os.environ.get("PGHOSTADDR", ""))
