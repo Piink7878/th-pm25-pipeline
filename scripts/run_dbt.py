@@ -25,7 +25,8 @@ IPV4 = re.compile(r"\b\d{1,3}(\.\d{1,3}){3}\b")
 
 def build_env(dsn: str) -> dict[str, str]:
     params = conninfo_to_dict(dsn)
-    sslmode = params.get("sslmode") or connect_kwargs(dsn).get("sslmode") or "prefer"
+    tls = connect_kwargs(dsn)
+    sslmode = tls.get("sslmode") or params.get("sslmode") or "prefer"
     return {
         "DBT_HOST": str(params.get("host") or "localhost"),
         "DBT_PORT": str(params.get("port") or "5432"),
@@ -33,6 +34,7 @@ def build_env(dsn: str) -> dict[str, str]:
         "DBT_PASSWORD": str(params.get("password") or ""),
         "DBT_DBNAME": str(params.get("dbname") or ""),
         "DBT_SSLMODE": sslmode,
+        "DBT_SSLROOTCERT": tls.get("sslrootcert", ""),
         "DO_NOT_TRACK": "1",
     }
 

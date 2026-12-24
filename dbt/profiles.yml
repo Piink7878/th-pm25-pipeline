@@ -9,6 +9,7 @@ pm25:
       password: "{{ env_var('DBT_PASSWORD') }}"
       dbname: "{{ env_var('DBT_DBNAME') }}"
       sslmode: "{{ env_var('DBT_SSLMODE') }}"
+      sslrootcert: "{{ env_var('DBT_SSLROOTCERT', '') }}"
       schema: staging
       threads: 2
       connect_timeout: 10
@@ -20,6 +21,7 @@ pm25:
       password: "{{ env_var('DBT_PASSWORD') }}"
       dbname: "{{ env_var('DBT_DBNAME') }}"
       sslmode: "{{ env_var('DBT_SSLMODE') }}"
+      sslrootcert: "{{ env_var('DBT_SSLROOTCERT', '') }}"
       schema: staging
       threads: 2
       connect_timeout: 10

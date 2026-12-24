@@ -115,3 +115,8 @@ The in-data symptom is a shift in `polls_by_trigger_by_day` from `workflow_dispa
 ## Measurements
 
 PENDING (Task 6 Step 5, controller): first pg_cron dispatch run ID, lateness of the next scheduled slots, `cron_runs_by_day` counts, and the Actions log check for hosts and URLs (0 hits expected).
+
+## Cutover log
+
+- first history dispatch: pending
+- first dbt-build dispatch: pending

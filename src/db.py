@@ -12,13 +12,24 @@ class DbError(Exception):
 
 
 def connect_kwargs(dsn: str) -> dict:
-    """Extra connect() arguments: a remote host without an explicit sslmode gets TLS."""
+    """Extra connect() arguments for a remote host: TLS, verified when PM25_SSLROOTCERT is set.
+
+    PM25_SSLMODE overrides a DSN sslmode; build_env in scripts/run_dbt.py uses the same rule.
+    """
     params = conninfo_to_dict(dsn)
     hosts = str(params.get("host", "")).split(",")
     remote = any(h not in LOCAL_HOSTS and not h.startswith("/") for h in hosts)
-    if remote and "sslmode" not in params:
-        return {"sslmode": "require"}
-    return {}
+    if not remote:
+        return {}
+    rootcert = os.environ.get("PM25_SSLROOTCERT", "")
+    kwargs = {}
+    if rootcert:
+        kwargs["sslrootcert"] = rootcert
+    if os.environ.get("PM25_SSLMODE"):
+        kwargs["sslmode"] = os.environ["PM25_SSLMODE"]
+    elif "sslmode" not in params:
+        kwargs["sslmode"] = "verify-full" if rootcert else "require"
+    return kwargs
 
 
 def connect(url: str | None = None) -> psycopg.Connection:

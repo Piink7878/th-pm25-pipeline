@@ -162,5 +162,21 @@ Evidence and queries: `docs/findings/history.md`, `docs/findings/dbt.md`; schedu
 8. Freshness thresholds: live poll warn 75 min, error 6 h (`ops.poll_log`, successful rows); history sync warn 18 h, error 36 h; raw live hour keeps 3 h / 12 h. Freshness runs before the build and its outcome is stored in `ops.dbt_run.freshness`; an `error` fails the job after the recording.
 9. If history terms are refused: stop syncing. The fallback is option A2 of the investigation (station-day = live value labelled 23:00 BKK), a separate small plan. The live collector stays as insurance and as the reconciliation reference.
 
-## Open item: history service terms and rate limits
-Unknown. PCD was asked only informally. The requests use a generic User-Agent and are sequential, delayed and capped; that is not a licence to use the service. Not closed by assertion: it stays open until the terms are stated by PCD or the publisher, and Part 5 serving stays blocked.
+## TLS verification option (Part 4, Task 8)
+- `src/db.py::connect_kwargs`: for a remote host, `PM25_SSLROOTCERT` (path to the CA file) makes the default `sslmode=verify-full` with that root. Without it the default stays `require` (encrypts, does not verify the server).
+- `PM25_SSLMODE` overrides a DSN `sslmode` in both places: psycopg (`connect_kwargs`) and dbt (`scripts/run_dbt.py::build_env`, which passes `DBT_SSLMODE` and `DBT_SSLROOTCERT` to `dbt/profiles.yml`). Local hosts are never changed.
+- The CA file comes from the Supabase dashboard and is not in the repo. CI stays on `require` until a local check with the file is green.
+- TLS check result: pending (controller records `verify-full works`, `verify-ca only` (hostname mismatch) or `not possible` here).
+
+## Open items (as of 2026-12-24)
+Each item has its date or condition and what it blocks.
+- **GitHub dispatch token expiry, 2027-03-23.** Blocks the pg_cron dispatches after that date. Symptom: pg_cron still shows `succeeded`, but GitHub returns 401; check `net._http_response` status codes (only 200 or 204 is expected). Renewal steps: `docs/findings/scheduling.md`, "Token expiry".
+- **History service terms of use and rate limits: unknown.** Blocks Part 5 public serving, not collection. Mitigations in place: generic User-Agent, sequential requests, delay and cap (about 170 requests per sync, cap 250).
+- **Air4Thai terms of use: unknown.** Same blocking as above (Part 5 serving). `docs/findings/air4thai.md`.
+- **Air4Thai leaf certificate lapses 2026-12-29 07:32 UTC.** Polls then fail cleanly and are reported. TLS verification is never disabled; the bundle is refreshed only if the chain changes.
+- **Pinned intermediates expire 2027-03-12.** Refresh `certs/le-intermediates.pem` before that date, or verifying clients fail.
+- **Archive covers about 1.5 years.** Loaded: 2023-01-01 to 2023-06-30 and calendar 2024. Not loaded: 2023 H2, 2025, and the 2565 file (CE 2022). Blocks nothing hard, but the archive is not the full 1 to 2 years; load 2565 with `python scripts/backfill_archive.py --years 2565 --target supabase` if wanted.
+- **History depth measured on one station only.** Blocks the 144 h recovery bound being treated as proven for all stations until measured on more.
+- **No in-band detector for a dead dbt-build.** Freshness is checked only inside the build, so a build that never starts raises nothing. Only the GitHub backstop and manual checks cover it.
+- **Bangkok-daytime runner probe still wanted.** Blocks closing gate (a) reachability for daytime runs (Part 1 open item 2).
+- **Clean table growth.** Raw retention stays at 60 days (user decision, 2026-12-24). Clean growth reaches the 250 MB gate after about 13 months. Levers: bound clean by retention, narrower clean columns, archive scope. Revisit before month 10.

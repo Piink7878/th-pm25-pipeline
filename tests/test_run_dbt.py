@@ -1,9 +1,17 @@
 import pytest
+from psycopg.conninfo import conninfo_to_dict
 
 from scripts import run_dbt
+from src.db import connect_kwargs
 
 LOCAL_DSN = "postgresql://pm25:pm25@localhost:5433/pm25"
 REMOTE_DSN = "postgresql://postgres.abcref:s3cret@db.example.invalid:6543/postgres"
+
+
+@pytest.fixture(autouse=True)
+def clean_ssl_env(monkeypatch):
+    monkeypatch.delenv("PM25_SSLMODE", raising=False)
+    monkeypatch.delenv("PM25_SSLROOTCERT", raising=False)
 
 
 def test_build_env_exact_dict_for_sample_dsn():
@@ -14,6 +22,7 @@ def test_build_env_exact_dict_for_sample_dsn():
         "DBT_PASSWORD": "pm25",
         "DBT_DBNAME": "pm25",
         "DBT_SSLMODE": "prefer",
+        "DBT_SSLROOTCERT": "",
         "DO_NOT_TRACK": "1",
     }
 
@@ -26,6 +35,35 @@ def test_build_env_sslmode_require_for_remote_host():
 
 def test_build_env_local_keeps_prefer():
     assert run_dbt.build_env(LOCAL_DSN)["DBT_SSLMODE"] == "prefer"
+
+
+def test_build_env_passes_sslrootcert(monkeypatch):
+    monkeypatch.setenv("PM25_SSLROOTCERT", "ca.pem")
+    env = run_dbt.build_env(REMOTE_DSN)
+    assert env["DBT_SSLROOTCERT"] == "ca.pem"
+    assert env["DBT_SSLMODE"] == "verify-full"
+
+
+@pytest.mark.parametrize(
+    "dsn_suffix, env_mode, rootcert",
+    [
+        ("", None, None),
+        ("", "verify-ca", None),
+        ("?sslmode=verify-full", None, "ca.pem"),
+        ("?sslmode=disable", "require", None),
+        ("?sslmode=require", "verify-full", "ca.pem"),
+    ],
+)
+def test_ssl_precedence_is_the_same_in_psycopg_and_dbt(
+    monkeypatch, dsn_suffix, env_mode, rootcert
+):
+    if env_mode:
+        monkeypatch.setenv("PM25_SSLMODE", env_mode)
+    if rootcert:
+        monkeypatch.setenv("PM25_SSLROOTCERT", rootcert)
+    dsn = "postgresql://u:p@db.example.com:6543/postgres" + dsn_suffix
+    psycopg_mode = {**conninfo_to_dict(dsn), **connect_kwargs(dsn)}["sslmode"]
+    assert run_dbt.build_env(dsn)["DBT_SSLMODE"] == psycopg_mode
 
 
 def test_redact_removes_host_password_and_user():

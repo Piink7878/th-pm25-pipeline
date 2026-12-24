@@ -2,13 +2,15 @@
 
 Thai PM2.5 data pipeline (work in progress).
 
-status: work in progress
+status: Part 4 built; Part 5 pending
 
 ## Data collection
 
-The Air4Thai live feed is latest-only: it shows the current readings and no history. Hours missed while polling is down are not in the live feed; the Air4Thai history service can recover them inside its sync window (Part 4, `docs/decisions.md`). Its terms of use and rate limits are an open item. The pipeline polls the live feed every 30 minutes; GitHub scheduled workflows can be delayed. They are disabled after 60 days without repo activity and must be re-enabled manually. Scheduling: only the live ingest is dispatched by Supabase pg_cron today; the history sync and the daily build get pg_cron jobs in a later task (the cron SQL is finalised in Part 4, Task 7).
+The history service is the hourly source of truth: it returns one-hour values per station, and the pipeline loads them into the raw and clean layers. The Air4Thai live feed is used only for reconciliation and coverage. Its `value` is a 24-hour rolling mean, not an hourly reading, so it is never published as an hour.
 
-Status as of 2026-12-22 21:22 UTC (details and queries: `docs/findings/ingest.md`): collection start is run 51154244678 at 2026-12-22 19:52:42 UTC (a manual run); scheduled runs not yet observed (PENDING: the cron had not fired by 21:22 UTC). Manual Actions runs 51154244678 (181 station-hours inserted) and 51170010395 (160 inserted, 21 already stored). Supabase holds 341 live station-hours for 181 stations, 0 rejected, and 49,692 archive station-days (2023-01-01 to 2023-06-30 and calendar 2024; the upstream 2023 file stops at 2023-06-30 and there is no 2025 file; 2025 and most of 2026 are a gap until the live feed). Re-running the archive load reports every row `unchanged`. The database is 17.2 MB, 3.4% of the 0.5 GB cap. The live hour is the station's reported timestamp, which can be days old. The live `value` is a 24-hour rolling mean, not an hourly reading (verdict in `docs/decisions.md`); the hourly values come from the history service, so Part 3 is no longer provisional.
+Supabase pg_cron dispatches the GitHub workflows: `ingest-live` at :07 and :37, `ingest-history` at 02:17 and 14:17 UTC, and `dbt-build` at 03:30 UTC. GitHub `schedule` entries are backstops only, and they are delayed. Measured hit rates are in `docs/findings/scheduling.md`. GitHub also disables scheduled workflows after 60 days without repo activity; they must then be re-enabled manually.
+
+Recovery: a history sync re-creates missed hours inside its window, up to about 144 hours of missed collection. Older gaps need a manual backfill. The history service's terms of use and rate limits are still an open item (`docs/decisions.md`). Details and queries: `docs/findings/ingest.md`.
 
 ## Run dbt locally
 
