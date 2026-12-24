@@ -166,7 +166,7 @@ Evidence and queries: `docs/findings/history.md`, `docs/findings/dbt.md`; schedu
 - `src/db.py::connect_kwargs`: for a remote host, `PM25_SSLROOTCERT` (path to the CA file) makes the default `sslmode=verify-full` with that root. Without it the default stays `require` (encrypts, does not verify the server).
 - `PM25_SSLMODE` overrides a DSN `sslmode` in both places: psycopg (`connect_kwargs`) and dbt (`scripts/run_dbt.py::build_env`, which passes `DBT_SSLMODE` and `DBT_SSLROOTCERT` to `dbt/profiles.yml`). Local hosts are never changed.
 - The CA file comes from the Supabase dashboard and is not in the repo. CI stays on `require` until a local check with the file is green.
-- TLS check result: pending (controller records `verify-full works`, `verify-ca only` (hostname mismatch) or `not possible` here).
+- TLS check result (2026-12-24, local, with the Supabase root CA file supplied by the user): `verify-full works` through the pooler, from both psycopg (`connect_kwargs`) and dbt (`dbt debug`: `sslmode: verify-full`, connection ok). A negative control with a wrong CA file is rejected, so the check verifies something. An empty `DBT_SSLROOTCERT` is accepted by dbt and falls back to `require`. CI still runs on `require`: switching it needs the CA file in a CI secret or the repo (the file is a public root certificate), which is not done yet.
 
 ## Open items (as of 2026-12-24)
 Each item has its date or condition and what it blocks.

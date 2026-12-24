@@ -118,5 +118,5 @@ PENDING (Task 6 Step 5, controller): first pg_cron dispatch run ID, lateness of 
 
 ## Cutover log
 
-- first history dispatch: pending
-- first dbt-build dispatch: pending
+- first history dispatch: 2026-12-24 02:17:00 UTC pg_cron `ingest-history-dispatch` (0.15 s after the minute), HTTP 204, Actions run 51489998296 (workflow_dispatch, success).
+- first dbt-build dispatch: 2026-12-24 03:30:00 UTC pg_cron `dbt-build-dispatch` (0.14 s after the minute), HTTP 204, Actions run 51500885552 (success; first incremental clean build on Supabase: `INSERT 0 18126` in 3.77 s; 71 tests passed, 0 failed, 0 warned; freshness `pass`; retention step success). All 14 recorded dispatch responses up to 08:07 UTC were 204. Earlier manual Supabase build 51451678803 (22:22 UTC 2026-12-23) warned once, `recon_agreement_rate`: live and history agree on 92.2% of 3,284 pairs in the later build; the share dips to 88-90% for live hours around 17-22 UTC.
