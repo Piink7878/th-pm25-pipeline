@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11, psycopg 3, requests, pytest, dbt-core 1.12.8 + dbt-postgres 1.11.0 (pinned), GitHub Actions, Supabase pg_cron + pg_net (SQL run by the user).
 
-**Spec:** `C:\Users\acer\.claude\plans\i-choose-project-1-cheerful-brook-of-19b834b8-be83-4003-ab14-552ad35ac4d2.md` (v2), sections 8 and 9 Part 4. Evidence base: `.superpowers/sdd/investigation-pm25-semantics.md` and `.superpowers/sdd/investigation-cron.md` (local, gitignored; the findings are copied as counts into `docs/findings/`). Rulings: `docs/decisions.md`.
+**Spec:** the approved spec v2 (kept outside the repo) (v2), sections 8 and 9 Part 4. Evidence base: `.superpowers/sdd/investigation-pm25-semantics.md` and `.superpowers/sdd/investigation-cron.md` (local, gitignored; the findings are copied as counts into `docs/findings/`). Rulings: `docs/decisions.md`.
 
 ## Global Constraints
 - Free only. Repo public, code only: no government data rows in docs or commits (counts and aggregates only); `samples/`, `.env`, `dbt/target/`, `dbt/logs/` gitignored. Never read `.env`; never print hosts, URLs with credentials, passwords, tokens or the user's email. TLS verification is never disabled (`src/tls.ca_bundle()` for Air4Thai).

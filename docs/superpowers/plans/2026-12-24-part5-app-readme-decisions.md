@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11, Streamlit (pinned when installed), pandas, psycopg 3, dbt-core 1.12.8 + dbt-postgres 1.11.0 (pinned), Supabase Postgres, pytest (+ `streamlit.testing.v1.AppTest`).
 
-**Spec:** `C:\Users\acer\.claude\plans\i-choose-project-1-cheerful-brook-of-19b834b8-be83-4003-ab14-552ad35ac4d2.md` (v2), G5-G7, section 9 Part 5, section 11 (evidence artifacts). Part 4 facts: `docs/decisions.md`, `docs/findings/`.
+**Spec:** the approved spec v2 (kept outside the repo) (v2), G5-G7, section 9 Part 5, section 11 (evidence artifacts). Part 4 facts: `docs/decisions.md`, `docs/findings/`.
 
 **Time:** the user set Part 5 to days 5-6 of the week (two days). Day 5: Tasks 1-4. Day 6: Tasks 5-8. **Cut order if time slips:** Task 6 minors (the shared TLS guard moves to Task 3), the dbt lineage graph, the province detail chart, architecture-diagram polish. The station-uptime count is required by G5(b) and stays. **Never cut:** the terms gate (Task 1), the read-only role and its privilege test, TLS verification, status badges with no silent gap-filling, the limitations section.
 
@@ -100,7 +100,7 @@
 ### Task 4: The Streamlit page
 
 **Files:**
-- Create: `app/streamlit_app.py`, `.streamlit/config.toml` (`[browser] gatherUsageStats = false`, minimal theme), `certs/supabase-prod-ca-2021.crt` (the controller copies the user-supplied public root CA from `C:\Users\acer\.claude\uploads\19b834b8-be83-4003-ab14-552ad35ac4d2\26958df6-prod-ca-2021.crt` into `certs/` before dispatching this task), `tests/test_app_smoke.py` (with an autouse fixture calling `st.cache_data.clear()` before and after each test, because the cache lives for the whole process)
+- Create: `app/streamlit_app.py`, `.streamlit/config.toml` (`[browser] gatherUsageStats = false`, minimal theme), `certs/supabase-prod-ca-2021.crt` (the controller copies the user-supplied public root CA from the user upload into `certs/` before dispatching this task), `tests/test_app_smoke.py` (with an autouse fixture calling `st.cache_data.clear()` before and after each test, because the cache lives for the whole process)
 - Modify: `README.md` (run-the-app line only; the full README is Task 7)
 
 **Interfaces:**
