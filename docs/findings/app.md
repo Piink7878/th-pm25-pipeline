@@ -47,3 +47,5 @@ Sweep over every other schema (including PUBLIC grants): selectable relations ex
 - `pytest -m "not integration" -q`: 262 passed, 1 skipped, 65 deselected (integration and `needs_dbt` tests). The skip is `tests/test_province_seed.py`: it reads `samples/air4thai_live.json`, which is gitignored and so absent from a clone. The same suite in the working tree: 263 passed, 65 deselected, no skip.
 - The lineage script needs `dbt/target/manifest.json` from `run_dbt.py -- parse`; `dbt/target` is not committed, so the clone does not have it. The command pair is in the README. Not re-run in the clone: it needs a database environment, and this check does not use a database.
 - Integration tests were not run for this check (no database access in Task 7).
+
+Redone from GitHub (2026-12-24): fresh `git clone` of `origin/master` at abf473b into a scratch directory, own venv, `pip install -r requirements.txt`, `pip check` clean, `pytest -m "not integration" -q`: 262 passed, 1 skipped, 65 deselected. CI run 51591673953 on the same commit: success. The documented docker, dbt and streamlit commands were not run in the clone.
